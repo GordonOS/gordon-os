@@ -23,7 +23,8 @@ stringLibBinStart:
     .word stringLibEnd - stringLibCode // +5: code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
     .word 0                      // +10: reserved (libs consume no libMask)
-    .byte stringLibNameEnd - stringLibName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte stringLibNameEnd - stringLibName  // +13: name len
 stringLibName:
     .text "string"
 stringLibNameEnd:

@@ -228,8 +228,8 @@ class Session:
         self.code_size = struct.unpack_from("<H", binary, 5)[0]
         self.data_size = binary[7]
         self.zp_base, self.zp_len = binary[8], binary[9]
-        name_len = binary[12]
-        nfix = struct.unpack_from("<H", binary, 13 + name_len)[0]
+        name_len = binary[13]
+        nfix = struct.unpack_from("<H", binary, 14 + name_len)[0]
         fixups = [struct.unpack_from("<H", binary, 256 + self.code_size + 2 * i)[0]
                   for i in range(nfix)]
 

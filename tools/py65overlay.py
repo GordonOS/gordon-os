@@ -26,7 +26,7 @@ from py65.memory import ObservableMemory
 K_REU_FIND_FILE, K_SYSCALL = 0xE0BA, 0xE090
 K_OV_INIT, K_OV_CHANGE = 0xCCFA, 0xCCFD
 LIB_PAGE = 0x90                         # where overlay.lib is placed
-TASK_HI = 0x1883
+TASK_HI = 0xE1DC
 REU_FS_DATA_BASE_VARS = 0x4260          # reuFsDataBaseLo/Hi/Bank
 REU_FS_PTR, REU_FS_REMAIN = 0x426A, 0x426D
 SLOT = 3
@@ -47,8 +47,8 @@ class TaskFile:
         self.data = open(os.path.join(self.out, name + ".bin"), "rb").read()
         f = self.data
         self.code = struct.unpack_from("<H", f, 5)[0]
-        namelen = f[12]
-        nfix = struct.unpack_from("<H", f, 13 + namelen)[0]
+        namelen = f[13]
+        nfix = struct.unpack_from("<H", f, 14 + namelen)[0]
         self.fixups = [struct.unpack_from("<H", f, 256 + self.code + 2 * i)[0] for i in range(nfix)]
         first = open(os.path.join(self.out, name + ".ovl"), "rb").read()
         self.count, self.nfiles = first[4], first[7]
@@ -105,7 +105,7 @@ class Task:
         self.mem.subscribe_to_write([0xDF01], self._reu_command)
         lib = open(os.path.join(tf.out, "overlaylib.bin"), "rb").read()
         lcode = struct.unpack_from("<H", lib, 5)[0]
-        lnfix = struct.unpack_from("<H", lib, 13 + lib[12])[0]
+        lnfix = struct.unpack_from("<H", lib, 14 + lib[13])[0]
         body = bytearray(lib[256:256 + lcode])
         for i in range(lnfix):
             o = struct.unpack_from("<H", lib, 256 + lcode + 2 * i)[0]

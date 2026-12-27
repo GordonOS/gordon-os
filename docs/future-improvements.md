@@ -30,14 +30,14 @@ New work adds capability at the task, library-call or content level first.
 - No `TASK_ABI` bump, no binary/REU filesystem format change and no C API change
   unless an item explicitly says it is an ABI project and gets a separate budget
   re-baseline.
-- No resident kernel growth by default: keep the current 167 B / 34-pocket
-  free-space baseline and its largest 18 B run intact. Any unavoidable kernel
+- No resident kernel growth by default: keep the current 83 B / 29-pocket
+  free-space baseline and its largest 8 B run intact. Any unavoidable kernel
   change must be measured, reviewed and re-baselined.
 - Keep library and task budgets inside `tools/check-budgets.py`; do not grow
   `stdio.lib` casually (6 B of page headroom). Use the 11 free library call
-  indices or dispatcher entries before adding call rows. All 16 library ids are in
-  use (`MAX_LIBS`); a new library needs an ABI change or reuse of an existing
-  library.
+  indices or dispatcher entries before adding call rows. Of `MAX_LIBS = 24`,
+  ids 0-15 are shipped and ids 16-23 are reserved for new libraries; the call
+  indices, not the library ids, are the constraint.
 - Every change keeps `tools/verify-all.ps1`, the source/doc gates, C tests,
   non-Prolog `py65` tests, generated documentation, budgets, REU checks and
   cycle ceilings green. Add focused tests for each new capability.
@@ -56,19 +56,19 @@ holds the pocket-by-pocket survey these figures come from.
 
 | Budget | Today | What it means |
 |---|---|---|
-| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->143 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 69 B of band spares usable in place (four `$ea`-filled runs in the `$E11A` band, named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**13 B** at `$ECCF-$ECDB`, **9 B** at `$CA62-$CA6A`, **8 B** at `$0A98-$0A9F`, **8 B** at `$0AC8-$0ACF` and **8 B** at `$1897-$189E`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
-| Kernel core part 1 growth | **<!-- BEGIN GENERATED:kernel.top2_size -->8<!-- END GENERATED:kernel.top2_size --> B** at `<!-- BEGIN GENERATED:kernel.top2_range -->$0A98-$0A9F<!-- END GENERATED:kernel.top2_range -->` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
+| Kernel free runs | **<!-- BEGIN GENERATED:kernel.free_space_summary -->83 B across 29 pockets<!-- END GENERATED:kernel.free_space_summary -->** ([kernel-fragmentation.md](kernel-fragmentation.md)), plus 29 B of band spares usable in place (the `$E11A` band pockets named in [memory-map.md](memory-map.md) and [kernel-vars.inc](../src/kernel/kernel-vars.inc)) | the largest are <!-- BEGIN GENERATED:kernel.top_pockets_sentence -->**8 B** at `$0A98-$0A9F`, **7 B** at `$178F-$1795`, **7 B** at `$CF9C-$CFA2`, **6 B** at `$52FA-$52FF` and **6 B** at `$FC39-$FC3E`<!-- END GENERATED:kernel.top_pockets_sentence --> — there is no long run |
+| Kernel core part 1 growth | **<!-- BEGIN GENERATED:kernel.top2_size -->7<!-- END GENERATED:kernel.top2_size --> B** at `<!-- BEGIN GENERATED:kernel.top2_range -->$CF9C-$CFA2<!-- END GENERATED:kernel.top2_range -->` | it was 224 B before S3 and S2; a core change of any size now needs a relocation, or a `jmp` into a free run elsewhere |
 | Core headroom | **4 B** after `$13D0` | treat as zero: a core change larger than it needs a relocation |
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
-| Libraries | **16 ids in use of 16** (`MAX_LIBS`) | all ids are taken: a new library needs an ABI v10 / 24-bit-mask project (§12) or reuse of an existing library |
+| Libraries | **16 shipped of 24** (`MAX_LIBS`) | ids 16-23 are reserved and free for new libraries; call indices are the constraint (11 free) |
 | C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **102,721 B** (6,247 fixups; per-routine dead stripping) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
 
 **Cost at a glance.** "Fits" means the code lands in a free run without moving a
-pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_size -->13<!-- END GENERATED:kernel.largest_size --> B or less**, reached by `jmp`.
+pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_size -->8<!-- END GENERATED:kernel.largest_size --> B or less**, reached by `jmp`.
 
 | Item | Needs | Fits today? | Buys |
 |---|---|---|---|
@@ -77,7 +77,7 @@ pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_si
 | **§2 signals** | a pending byte per task, a syscall on slot 8 or 9 (~60 B), and a test in the yield/sleep path | one run short of the largest pocket | only pays off once something can block for a long time (§4) |
 | **§4 blocking I/O** | a `BLOCKED` state in `switchTask`/`taskState` plus a device table — and `findNextAlive` warm-reboots when no task is eligible, so it needs a guaranteed-runnable fallback | the state machine does; the idle task and drivers do not | the enabler for §3, and the end of `kWaitKey`'s yield-and-rescan wait |
 | **§3 streams** | a per-task stream table, `read`/`write` syscalls, a pipe buffer in REU, a device vtable | no — a project | pipelines, and a child's output becoming capturable at all |
-| **§10 FS directory follow-ups** | duplicate basenames and a path-aware loader, a traversal handle, recursive copy/`dir /s`, larger capacity and long names/metadata | `dir.lib` has 36 B headroom; the table is fixed at 512 shared slots; kernel has 167 B in pockets | per-folder names, a traversal cursor, tree operations and format growth — not more files |
+| **§10 FS directory follow-ups** | duplicate basenames and a path-aware loader, a traversal handle, recursive copy/`dir /s`, larger capacity and long names/metadata | `dir.lib` has 36 B headroom; the table is fixed at 512 shared slots; kernel has 83 B in pockets | per-folder names, a traversal cursor, tree operations and format growth — not more files |
 | **§5 IEC disk**, **§7 sector cache** | cycle-exact bit-banging in a library; **the 60 Hz tick has to be masked across a transfer**, so multitasking stops for tens of ms per sector | bytes yes; untestable in this harness | only matters on real hardware with a 1541. §7 is blocked on §5 — the shipping filesystem is already RAM |
 | **R5 runtime checks** | ~150-200 B, contiguous in the chains it wraps | no — this is why it is still open | kernel invariants caught at run time, in a build that costs the release nothing |
 | **F2 Ultimate** | a UCI helper and two command options (`sync`, `time ult`); **0 kernel bytes** | yes — command tasks only; untestable without a C64 Ultimate beyond a mock | persistence and a real-time clock |
@@ -149,7 +149,7 @@ inside budget and library call-index capacity remains within 84.
 
 **Room today.** A library semaphore and channel ownership live in `ipc.lib`'s own pool
 pages (zero kernel bytes) apart from the death hook; a `SYS_RECV` is 2 B of table on slot 8
-or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, <!-- BEGIN GENERATED:kernel.largest_size -->13<!-- END GENERATED:kernel.largest_size --> B in the
+or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, <!-- BEGIN GENERATED:kernel.largest_size -->8<!-- END GENERATED:kernel.largest_size --> B in the
 largest) and would need a relocation to place.
 
 ---
@@ -473,7 +473,7 @@ grows.
   `$E11A` band that 25 asserts in `main.asm` pin (`keyrpt` pokes `keybRepeatLda`, and gfx.lib
   resolves scratch addresses inside it), so a size change there is an ABI change: give the
   bytes back as an inert `.fill $ea` sled, or update every assert and every alias in the same
-  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->143 B across 34 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
+  commit. Outside the band the tree holds <!-- BEGIN GENERATED:kernel.free_space_summary -->83 B across 29 pockets<!-- END GENERATED:kernel.free_space_summary -->, and the `$ECDC` code
 chain's own growth room is 3 B.
 
 **Room today.** The 1 KB is already allocated — `$2000-$6FFF` in bank 0 is reserved for 20
@@ -578,9 +578,9 @@ token.
   enlarging it, and deeper nesting still shares the same capacity.
 - **No spare jump-table slot**: the `$E000` table's 91 slots are full (`kMouseCall` at
   `$E0F6` is the last slack one). Library calls are not a problem — 11 of `LIB_CALLS`'s
-  84 indices are free — but only 11 are left, and all 16 library ids are in use.
+  84 indices are free — but only 11 are left; ids 0-15 are shipped and 16-23 reserved.
 
-**Room today.** Kernel free space is 167 B across 34 pockets (largest run 18 B): a
+**Room today.** Kernel free space is 83 B across 29 pockets (largest run 8 B): a
 resident path-aware loader or traversal helper needs a relocation or a deliberate
 kernel/ABI budget. `dir.lib` has 36 B headroom; `fsread.lib` is 2 pages, `fswrite.lib`
 8 pages, `string.lib` 5 pages and the shell 17 code pages; Prolog runs in 112 of 115
@@ -661,26 +661,7 @@ to stop if either does not fit.
 
 ---
 
-### 12. ABI v10 / 24-bit library masks (24 libraries)
-
-**Effort:** Very Hard — full task/REU rebuild and budget re-baseline.
-
-**Want.** Widen header and slot libMasks, `kLibHold`, loader loops and library tables
-from 16-bit/16 libraries to 24-bit/24 libraries.
-
-**Why now.** All 16 library ids are in use (`MAX_LIBS`; `LIB_DIR` is id 15), so any
-new shared library needs either reuse of an existing library or this ABI project. A
-new library is only justified when at least two shipped tasks need the same
-non-trivial code and a resident/task-local copy would be worse.
-
-**Scope.** Header/slot mask fields, `kLibHold`, loader loops, descriptor/table
-layout, generated C bindings/headers, every task/REU rebuild, `check-budgets.py` and
-ABI invariants re-baseline, docs and tests. Only pursue when more than 16 distinct
-libraries are genuinely needed.
-
----
-
-### 13. Content, demos, BASIC/Prolog and assets
+### 12. Content, demos, BASIC/Prolog and assets
 
 Low-risk additions that do not touch the OS kernel.
 
@@ -745,7 +726,7 @@ found only when something later misbehaves.
    layout gating.
 
 **Room today.** The checks wrap existing routines, so they need contiguous room in the chains
-they sit in, not a pocket — and the largest run in the kernel is <!-- BEGIN GENERATED:kernel.largest_size -->13<!-- END GENERATED:kernel.largest_size --> B. The ~150-200 B has to
+they sit in, not a pocket — and the largest run in the kernel is <!-- BEGIN GENERATED:kernel.largest_size -->8<!-- END GENERATED:kernel.largest_size --> B. The ~150-200 B has to
 be found: a `.if`-guarded block in a free run reached by `jmp`, a checks build whose layout is
 allowed to differ (its own outputs and its own symbol file, since nothing gates it), or both.
 
@@ -983,7 +964,7 @@ enabled char shadow. The estimate is **15-20 % off bulk text** — `dir`, `type`
 messages and help text. This is not §8: there is no char mirror and no deferred
 rasterising; semantics stay identical.
 
-**How.** The loop needs roughly 100-150 B in one piece, and the largest free run is <!-- BEGIN GENERATED:kernel.largest_size -->13<!-- END GENERATED:kernel.largest_size --> B
+**How.** The loop needs roughly 100-150 B in one piece, and the largest free run is <!-- BEGIN GENERATED:kernel.largest_size -->8<!-- END GENERATED:kernel.largest_size --> B
 (`nmi.inc` fills `$1BC3-$1C57`), so it waits for room: a relocation. Repoint the `kPrintString` entry at it. On any
 slow condition, restore `cursorOn` and `jmp printString` so the existing routine finishes
 the string. No bytes leave the ABI-pinned `$E11A` band.
@@ -1120,18 +1101,17 @@ drops a code page only when its body crosses a 256 B boundary.
    C/runtime test.
 6. **C runtime/library granularity follow-ups (require ABI/Kernel changes or
    more source splitting).**
-   - **`stdio.lib` granularity — requires an ABI change.** Lib 14 currently
+   - **`stdio.lib` granularity — now possible with ABI v10.** Lib 14 currently
      bundles `printf`, `puts`, `malloc`/`free`, charset converters, `gos_sys`
      and the screen-name helper into a 6-page image; any stdio reference loads
-     all eight entries. Because all 16 library ids are allocated and kernel
-     call rows are fixed, splitting requires an ABI v10 / wider libmask and
-     library-table redesign. Evaluate: a printf-only shared lib with small
+     all eight entries. ABI v10 provides ids 16-23 as reserved descriptor slots,
+     so splitting can assign a reserved id and regroup existing call rows without
+     consuming new call indices. Evaluate: a printf-only shared lib with small
      helpers linked from symbol-granular `clib.lib`, or several C runtime
-     sub-libraries (`printf`, heap, charset/name helpers) with generated
-     library ids/tables. Also reconsider retiring `stdio.lib` only after that
-     ABI work; the local-runtime prototype measured +39.8 KB task binaries and
-     +34.1 KB code for -31 live pool pages, so it was rejected without ABI
-     granularity.
+     sub-libraries (`printf`, heap, charset/name helpers). Also reconsider
+     retiring `stdio.lib` in favour of local symbol-granular linking; the
+     local-runtime approach grew task binaries by about 40 KB for about 31 live
+     pool pages saved, so weigh that against the shared-image cost.
    - **Finish per-routine granularity for fallthrough/ABI-coupled runtime.**
      Split `popax`/`incsp2`, the alternate-entry groups
      (`push0`/`pusha0`/`pushax`, `pushw0sp`/`pushwysp`, `stax0sp`/`staxysp`,
@@ -1206,9 +1186,8 @@ the ids do not sort.
 | **9** | File system, IEC/Disk (§5) | a library, no kernel space — but the tick must be masked across every transfer | Only matters on real hardware with a 1541; the REU filesystem is what ships, and it is already RAM |
 | **10** | Floating point in GordonProlog (§11) | 0 kernel bytes, one page of Prolog's pool margin, ~4.5 KB more `prolog.ovl` | Floats for the language, without giving up any limit; the work is getting floats through the reader and writer across the piece boundary |
 | **11** | A deeper `edit` history (§9) | 0 kernel bytes; more REU stack files or an eviction pass | Undo and redo are built; this keeps history across a step bigger than 32 KB |
-| **12** | Content, demos, BASIC/Prolog and assets (§13) | none — task/data level, low risk | Adds games, samples and assets without touching the kernel |
+| **12** | Content, demos, BASIC/Prolog and assets (§12) | none — task/data level, low risk | Adds games, samples and assets without touching the kernel |
 | **13** | Docs housekeeping (D3) | none | Last, so it covers everything the other items changed |
-| **14** | ABI v10 / 24-bit library masks (§12) | full header/loader/ABI rebuild and budget re-baseline | Only when more than 16 distinct libraries are genuinely needed |
 
 Nothing in [Optimisation candidates](#optimisation-candidates-proposed-not-in-either-list-above)
 is in this ranking until one is chosen.

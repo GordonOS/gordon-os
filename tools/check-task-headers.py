@@ -191,7 +191,7 @@ def main():
     off_namelen = c["HDR_NAME_LEN"]
     name_start = off_namelen + 1
     KF = {v: k[3:] for k, v in c.items() if k.startswith("KF_")}
-    LIB = {v: k[4:] for k, v in c.items() if k.startswith("LIB_") and v < 16}
+    LIB = {v: k[4:] for k, v in c.items() if k.startswith("LIB_") and v < c.get("LIB_COUNT", 16)}
 
     bins = sorted(pathlib.Path(args.dir).glob("*.bin"))
     if not bins:
@@ -214,7 +214,7 @@ def main():
         code = struct.unpack_from("<H", b, off_code)[0]
         data = b[off_data]
         zpb, zpl = b[off_zpb], b[off_zpl]
-        libmask = struct.unpack_from("<H", b, off_libmask)[0]
+        libmask = int.from_bytes(b[off_libmask:off_libmask + 3], "little")
         namelen = b[off_namelen]
 
         def bad(msg):
@@ -288,7 +288,7 @@ def main():
         print(f"{'name':<10} {'file':<15} {'flags':>5} {'origin':>7} {'code':>6} "
               f"{'data':>4} {'zp':>7} {'pages':>5} {'fixups':>6} {'ovl':>3}  libMask")
         for r in sorted(rows, key=lambda r: r["name"]):
-            libs = ",".join(LIB[i] for i in range(16) if r["libmask"] & (1 << i)) or "-"
+            libs = ",".join(LIB[i] for i in sorted(LIB) if r["libmask"] & (1 << i)) or "-"
             zp = f"{r['zp'][0]}/{r['zp'][1]}"
             print(f"{r['name']:<10} {r['file']:<15} ${r['flags']:>4X} ${r['origin']:>6X} "
                   f"{r['code']:>6} {r['data']:>4} {zp:>7} {r['pages']:>5} "

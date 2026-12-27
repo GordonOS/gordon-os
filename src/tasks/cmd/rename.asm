@@ -17,7 +17,8 @@ renameBinStart:
     .word renameEnd - rename     // +5:  code size
     .byte 4, 0, 0                // +7:  data size (4B scratch), ZP base, ZP len
     .word (1 << LIB_DIR) | (1 << LIB_SCREEN)     // +10: libMask
-    .byte renameNameEnd - renameName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte renameNameEnd - renameName // +13: name len
 renameName:
     .text "rename"
 renameNameEnd:

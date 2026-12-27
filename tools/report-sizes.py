@@ -48,9 +48,9 @@ TOOLS = ROOT / "tools"
 OUT_DIR = ROOT / "tasks-out"
 MANIFEST = TOOLS / "tasks.json"
 HEADER_INC = ROOT / "src" / "kernel" / "task-header.inc"
-PINNED_CC65_VERSION = "GordonOS cc65 fork v2.19-gos11 (Git d8260a3a6)"
-# The pinned GordonOS cc65 fork (GordonOS/cc65GordonOS release v2.19-gos11,
-# source commit 8f628578fa278c988cacb2d8e71d98afcadf3068) keeps cc65's V2.19
+PINNED_CC65_VERSION = "GordonOS cc65 fork v2.19-gos12 (Git d8260a3a6)"
+# The pinned GordonOS cc65 fork (GordonOS/cc65GordonOS release v2.19-gos12,
+# source commit 98f5495661e7fb604344c8e81a65cddc27eb87d0) keeps cc65's V2.19
 # version string and pins its VERSION file to d8260a3a6, so binaries report
 # "V2.19 - Git d8260a3a6".
 PINNED_CC65_REPORTS = ("V2.19 - Git d8260a3a6",)
@@ -331,7 +331,7 @@ def binary_facts(path, consts):
         "data_size": raw[consts["HDR_DATA_SIZE"]],
         "zp_base": raw[consts["HDR_ZP_BASE"]],
         "zp_len": raw[consts["HDR_ZP_LEN"]],
-        "libmask": struct.unpack_from("<H", raw, consts["HDR_LIBMASK"])[0],
+        "libmask": int.from_bytes(raw[consts["HDR_LIBMASK"]:consts["HDR_LIBMASK"] + 3], "little"),
         "task_abi": raw[consts["HDR_ABI"]],
         "magic": struct.unpack_from("<H", raw, 0)[0],
         "origin": struct.unpack_from("<H", raw, consts["HDR_ORIGIN"])[0],

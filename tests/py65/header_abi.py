@@ -62,8 +62,8 @@ h = bytearray(open(os.path.join(ROOT, "tasks-out", "ps.bin"), "rb").read()[:256]
 bad = bytearray(h); bad[0] ^= 0xFF
 m, p = parse(bad)
 check("bad magic: C=1, kArg = 1", (p.p & 1) and m.mem[0x4000] == 1 and p.sp == 0xF0, "kArg=%d" % m.mem[0x4000])
-n = h[12]
-for off, what in ((13 + n + 2, "fixup_offset lo"), (13 + n + 3, "fixup_offset hi")):
+n = h[13]
+for off, what in ((14 + n + 2, "fixup_offset lo"), (14 + n + 3, "fixup_offset hi")):
     bad = bytearray(h); bad[off] ^= 0x01
     m, p = parse(bad)
     check("wrong %s: C=1, kArg = 1 (via dphBadFixup's jmp)" % what,

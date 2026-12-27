@@ -48,8 +48,8 @@ for name, is_com in (("hello", True), ("ctsk", False), ("cgfx", False)):
     origin = struct.unpack_from("<H", hdr, HDR["HDR_ORIGIN"])[0]
     code_size = struct.unpack_from("<H", hdr, HDR["HDR_CODE_SIZE"])[0]
     nlen = hdr[HDR["HDR_NAME_LEN"]]
-    nfix = struct.unpack_from("<H", hdr, 13 + nlen)[0]
-    foff = struct.unpack_from("<H", hdr, 15 + nlen)[0]
+    nfix = struct.unpack_from("<H", hdr, 14 + nlen)[0]
+    foff = struct.unpack_from("<H", hdr, 16 + nlen)[0]
     fixups = [struct.unpack_from("<H", binary, 256 + code_size + 2 * i)[0]
               for i in range(nfix)]
     check("%s: magic 'GO', origin aligned to a page, TASK_ABI at 255" % name,
@@ -62,8 +62,8 @@ for name, is_com in (("hello", True), ("ctsk", False), ("cgfx", False)):
           "flags=%02X" % hdr[HDR["HDR_FLAGS"]])
     check("%s: name is the task name in screen codes" % name,
           nlen == len(name) and
-          bytes(hdr[13:13 + nlen]) == to_screen(name),
-          repr(bytes(hdr[13:13 + nlen])))
+          bytes(hdr[14:14 + nlen]) == to_screen(name),
+          repr(bytes(hdr[14:14 + nlen])))
     check("%s: fixup table follows the body, in range, increasing, sentinel $FFFF" % name,
           foff == 256 + code_size and
           all(fixups[i] < fixups[i + 1] for i in range(len(fixups) - 1)) and

@@ -114,7 +114,8 @@ sidBinStart:
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len (callers
                                  //      declare ZP $02-$0A -- see the header)
     .word 0                      // +10: reserved (libs consume no libMask)
-    .byte sidNameEnd - sidName   // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte sidNameEnd - sidName   // +13: name len
 sidName:
     .text "sid"
 sidNameEnd:

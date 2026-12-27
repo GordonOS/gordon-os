@@ -32,8 +32,8 @@
 .const HDR_DATA_SIZE = 7    // +7     per-instance data size
 .const HDR_ZP_BASE   = 8    // +8     ZP save region base
 .const HDR_ZP_LEN    = 9    // +9     ZP save region length
-.const HDR_LIBMASK   = 10   // +10/+11 libMask (LIB_* bits), little-endian
-.const HDR_NAME_LEN  = 12   // +12    name length (the name follows at +13)
+.const HDR_LIBMASK   = 10   // +10..+12 libMask (LIB_* bits), 24-bit little-endian
+.const HDR_NAME_LEN  = 13   // +13    name length (the name follows at +14)
 .const HDR_ABI       = 255  // +255   the interface version the binary was built for (TASK_ABI)
 
 // --- the interface version ------------------------------------------------
@@ -48,7 +48,7 @@
 //  a jumptable.inc or kernel-data.inc value, an entry's registers or flags -- and
 //  rebuild every binary (the REU image does). Leave it alone for changes nothing
 //  outside the kernel can see.
-.const TASK_ABI = 9
+.const TASK_ABI = 10
 
 // --- HeaderTail -- the end of every header page ----------------------------
 //  Pads the header page to byte 254 with zeros and puts TASK_ABI in byte 255.
@@ -89,10 +89,14 @@
                                 //   error 4 ("? no space in pool")
 .const DYN_FLAG_SWAPPED = $80   // dyn-table bit, NOT a header flag: code was evicted
 
-// --- +11/+12: libMask bits -----------------------------------------------
-//  One bit per library, so a task declares its dependencies as
+// --- +10..+12: libMask bits ----------------------------------------------
+//  One bit per library in a 24-bit mask, so a task declares its dependencies as
 //
-//      .word (1 << LIB_FSREAD) | (1 << LIB_STRING)    // +11: libMask
+//      .word (1 << LIB_FSREAD) | (1 << LIB_STRING)   // +10: libMask low 16
+//      .byte 0                                      // +12: libMask bits 16-23
+//
+//  Bits 0-15 are the little-endian word at +10/+11; bits 16-23 are the byte at
+//  +12. Existing tasks leave the high byte 0; dedicated ids 16-23 use it.
 //
 //  A libMask is a LIFETIME declaration: what a task declares stays in the
 //  pool until the task exits (or calls kLibHold) -- see
@@ -126,4 +130,14 @@
                           //   (src/tasks/overlay.inc is the task side)
 .const LIB_STDIO    = 14  // 8 entries, lazy -- the shared C runtime: kCrtPrintf/kCrtPuts/kCrtMalloc/kCrtFree/kCrtToScreen/kCrtToAscii/kCrtSys/kCrtScrCommon
 .const LIB_DIR      = 15  // 9 entries, lazy -- kDirResolve/kDirMkdir/kDirRmdir/kDirGetCwd/kDirSetCwd/kDirSplit/kDirOpenPath/kDirCreatePath/kDirRenamePath
-.const LIB_COUNT    = 16  // libraries the kernel descriptor tables define
+//  ids 16-23 are reserved for ABI v10 (24 libraries); no .lib files or calls
+//  exist yet. The descriptor tables carry zero entry counts and eager=0.
+.const LIB_RESERVED16 = 16
+.const LIB_RESERVED17 = 17
+.const LIB_RESERVED18 = 18
+.const LIB_RESERVED19 = 19
+.const LIB_RESERVED20 = 20
+.const LIB_RESERVED21 = 21
+.const LIB_RESERVED22 = 22
+.const LIB_RESERVED23 = 23
+.const LIB_COUNT    = 24  // libraries the kernel descriptor tables define (16 defined + 8 reserved)

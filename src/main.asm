@@ -53,7 +53,7 @@
 //                            keyboard.inc, string.inc, semaphore.inc,
 //                            screen-lock.inc, task-util.inc,
 //                            screen-mgmt.inc, gfx.inc ($F063)
-//    tasks/tasks.inc      -- taskLo/Hi tables, known task registry, flags, data sizes
+//    kernel/kernel-vars.inc -- kernel vars; taskLo/taskHi live in its $E1C8 band spare
 //    kernel/reu.inc       -- REU DMA routines ($5CA6)
 //    kernel/math.inc      -- mul16, div16, random
 //
@@ -225,38 +225,36 @@ libNameLo:
     //  libMask and libstubs.inc passes them to libLoad, so reordering here
     //  renumbers every task binary in the tree. tools/check-lib-ids.ps1
     //  compares this list against task-header.inc and fails the build on drift.
-    //  ids: LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP LIB_STRING LIB_SID LIB_IPC
-    //       LIB_SPRITE LIB_MOUSE LIB_FSREAD LIB_JOY LIB_SCREEN LIB_SPRMULT LIB_OVERLAY
-    //       LIB_STDIO LIB_DIR
+    //  ids 0-15 are the shipped libraries; 16-23 are the ABI v10 reserved slots.
     .byte <libNameTime, <libNameFswrite, <libNameGfx, <libNameFp, <libNameString
     .byte <libNameSid, <libNameIpc, <libNameSprite, <libNameMouse, <libNameFsread
     .byte <libNameJoy, <libNameScreen, <libNameSprmult, <libNameOverlay, <libNameStdio
     .byte <libNameDir
-    .fill MAX_LIBS - LIB_COUNT, 0
+    .byte <libNameReserved16, <libNameReserved17, <libNameReserved18, <libNameReserved19
+    .byte <libNameReserved20, <libNameReserved21, <libNameReserved22, <libNameReserved23
 libNameHi:
     .byte >libNameTime, >libNameFswrite, >libNameGfx, >libNameFp, >libNameString
     .byte >libNameSid, >libNameIpc, >libNameSprite, >libNameMouse, >libNameFsread
     .byte >libNameJoy, >libNameScreen, >libNameSprmult, >libNameOverlay, >libNameStdio
     .byte >libNameDir
-    .fill MAX_LIBS - LIB_COUNT, 0
+    .byte >libNameReserved16, >libNameReserved17, >libNameReserved18, >libNameReserved19
+    .byte >libNameReserved20, >libNameReserved21, >libNameReserved22, >libNameReserved23
 libEntryCount:
-    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5, 2, 8, 9  // LIB_TIME LIB_FSWRITE LIB_GFX LIB_FP
-                                               //   LIB_STRING LIB_SID LIB_IPC
-                                               //   LIB_SPRITE LIB_MOUSE LIB_FSREAD
-                                               //   LIB_JOY LIB_SCREEN LIB_SPRMULT
-                                               //   LIB_OVERLAY LIB_STDIO LIB_DIR
-    .fill MAX_LIBS - LIB_COUNT, 0
+    .byte 3, 6, 13, 1, 8, 2, 2, 4, 1, 3, 1, 5, 5, 2, 8, 9  // 0-15
+    .byte 0, 0, 0, 0, 0, 0, 0, 0                          // 16-23 reserved
 libEager:
-    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0  // LIB_GFX + LIB_FP + LIB_SPRITE +
-                                           //   LIB_MOUSE + LIB_SPRMULT eager, the
-                                           //   rest lazy (LIB_STDIO/LIB_DIR lazy)
-    .fill MAX_LIBS - LIB_COUNT, 0
+    .byte 0, 0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0  // 0-15: gfx/fp/sprite/mouse/sprmult eager
+    .byte 0, 0, 0, 0, 0, 0, 0, 0                          // 16-23 reserved
 
-// --- Per-dyn-slot library mask -- the 16-bit libMask each
-//  dynamic task declared; dynFree reads it to release libraries. ---
-.pc = *
+// --- Per-dyn-slot library mask -- the 24-bit libMask each
+//  dynamic task declared; dynFree reads it to release libraries.  The three
+//  8-byte arrays live in free pockets (ABI v10 Option B layout). ---
+.pc = $CD97
 dynTaskLibMaskLo: .fill MAX_DYN_TASKS, 0
+.pc = $1A13
 dynTaskLibMaskHi: .fill MAX_DYN_TASKS, 0
+.pc = $0AC8
+dynTaskLibMaskTop: .fill MAX_DYN_TASKS, 0
 
 // ==========================================
 //  Per-task scroll region. Lives in the free pocket
@@ -278,6 +276,11 @@ freeListSize: .fill FREE_LIST_ENTRIES, 0
 freeListLo:   .fill FREE_LIST_ENTRIES, 0
 freeListHi:   .fill FREE_LIST_ENTRIES, 0
 
+// --- dynNameBuf: persistent task-name scratch for the loader (12 B) ------
+.pc = $ECCF
+dynNameBuf: .fill 12, 0
+.assert "dynNameBuf fits the ECCF pocket", (dynNameBuf + 12 <= $ECDC) ? 1 : 0, 1
+
 // ==========================================
 //  Dynamic task loader code -- sets its own .pc = $4310 (owns $4310-$529F)
 // ==========================================
@@ -290,7 +293,7 @@ freeListHi:   .fill FREE_LIST_ENTRIES, 0
 //  libJumpLo/Hi + libColdOp/Lo/Hi let libLoad patch each call's 3-byte
 //  kernel jump entry in place.
 // ==========================================
-.pc = $189F
+.pc = $186F
 libStartPage:  .fill MAX_LIBS, $FF    // $FF = not loaded
 libPages:      .fill MAX_LIBS, 0      // pool pages held
 libRefCount:   .fill MAX_LIBS, 0      // resident tasks depending on it
@@ -394,6 +397,33 @@ libJumpHi:
 //  emitted between `libThunkTablesEnd` and `gfxRowLutLo`. Keeping the two
 //  tables' total at 168 bytes is what does it.
 
+// --- ABI v10 Option B gap between the library low block and the pinned LUTs ---
+.pc = $195F
+dlPickRollByte:
+    lda dlRollMask
+    cpx #8
+    bcc dlPrbDone
+    lda dlRollMaskHi
+    cpx #16
+    bcc dlPrbDone
+    lda dlRollMaskTop
+dlPrbDone:
+    rts
+.label dlPickRollByteEnd = *
+.assert "dlPickRollByte fits the $195F gap", (dlPickRollByteEnd <= $1971) ? 1 : 0, 1
+.pc = $1971
+libNameReserved: .text "r.lib"; .byte 0
+.label libNameReservedEnd = *
+.assert "libNameReserved fits to gfxRowLutLo", (libNameReservedEnd <= $1977) ? 1 : 0, 1
+.label libNameReserved16 = libNameReserved
+.label libNameReserved17 = libNameReserved
+.label libNameReserved18 = libNameReserved
+.label libNameReserved19 = libNameReserved
+.label libNameReserved20 = libNameReserved
+.label libNameReserved21 = libNameReserved
+.label libNameReserved22 = libNameReserved
+.label libNameReserved23 = libNameReserved
+.pc = $1977
 gfxRowLutLo:
     .for (var r = 0; r < 25; r++)
         .byte <($2000 + (r * 320))
@@ -489,10 +519,10 @@ taskShadowHi:      .fill MAX_TASKS, 0
 .assert "sprite: slot count is eight (the hardware maximum)", SPRITE_SLOT_COUNT, 8
 .assert "sprite: enable mask is $FF at eight slots", SPR_ENABLE_MASK, $FF
 //  The relocated routines must fit their reserved runs -- $1CBF is the last byte
-//  before spriteFrame ($1CC0), and the spawnCore piece's ceiling is taskLo
+//  before spriteFrame ($1CC0), and the spawnCore piece's ceiling is libStartPage
 //  ($186F). The sprite gate is in the loader band; see sprite.inc.
 .assert "sprite: moved sysExit fits below spriteFrame ($1CC0)", (sysExitMovedEnd <= $1CC0) ? 1 : 0, 1
-.assert "sprite: moved spawnCore piece fits below taskLo ($186F)", (spawnPieceEnd <= $186F) ? 1 : 0, 1
+.assert "sprite: moved spawnCore piece fits below libStartPage ($186F)", (spawnPieceEnd <= $186F) ? 1 : 0, 1
 // --- sprite: task-facing ABI, mirrored in jumptable.inc ---
 .assert "jumptable.inc alias: kSpriteSheet moved", kSpriteSheet, $CDDE
 .assert "jumptable.inc alias: kSpriteFrame moved", kSpriteFrame, $CDE1
@@ -912,12 +942,9 @@ scratchBuf:
     .fill $0200, 0              // 512B scratch text buffer (right before I/O)
 
 // ==========================================
-//  Task registry at $186F -- the free pocket after the REU FS block, so the
-//  kernel core block can grow past $132C. The FS end assert below guards
-//  against growth into it.
+//  Task lookup tables moved to the E1C8 band spare (kernel-vars.inc); the
+//  library low block below now starts at $186F (ABI v10 Option B layout).
 // ==========================================
-.pc = $186F
-.import source "tasks/tasks.inc"    // taskLo/Hi lookup tables
 
 // ==========================================
 //  REU Filesystem data at $13D4
@@ -973,8 +1000,8 @@ libNameDir:     .text "dir.lib"; .byte 0
 .assert "kernel-vars.inc alias: cursorVisible moved", cursorVisible, $E22B
 .assert "kernel-vars.inc alias: blinkTick moved", blinkTick, $E22A
 .assert "band spare $E11E is 2B", bandSpareE11E, $E11E
-.assert "band spare $E1E8 follows taskSleepPad", bandSpareE1E8, $E1E8
-.assert "band spare $E1E8 ends at kbFocus", bandSpareE1E8 + 23, kbFocus
+.assert "band spare E1F0 ends at kbFocus", bandSpareE1F0 + 15, kbFocus
+.assert "taskLo/taskHi fill the E1C8 band spare to E1F0", taskLo, $E1C8
 .assert "band spare $E200 is the byte after kbFocus", bandSpareE200, $E200
 .assert "band spare $E7DA is 11B, below blinkResetK", bandSpareE7DA + 11, blinkResetK
 .assert "kernel-data.inc alias: kbFocus moved", kbFocus, $E1FF
@@ -1055,8 +1082,8 @@ libNameDir:     .text "dir.lib"; .byte 0
 //  The version string is 6 characters ("v1.0pr") on purpose: osName/osVersion are
 //  published and pinned, so a longer or shorter VERSION moves every byte after them.
 .assert "VERSION is 6 characters (osVersion ends at $0AE0)", osVersionEnd, $AE0
-.assert "shell.asm alias: taskLo moved", taskLo, $186F
-.assert "shell.asm alias: taskHi moved", taskHi, $1883
+.assert "shell.asm alias: taskLo moved", taskLo, $E1C8
+.assert "shell.asm alias: taskHi moved", taskHi, $E1DC
 .assert "gfxdemo.asm alias: taskGfxReuLo moved", taskGfxReuLo, $41D1
 .assert "gfxdemo.asm alias: taskGfxReuHi moved", taskGfxReuHi, $41E5
 .assert "gfxdemo.asm alias: taskGfxReuBank moved", taskGfxReuBank, $41F9
@@ -1135,9 +1162,9 @@ libNameDir:     .text "dir.lib"; .byte 0
 .assert "kernel-data.inc alias: mallocCount moved", mallocCount, $CB36
 .assert "kernel-data.inc alias: dynTaskRamStartPage moved", dynTaskRamStartPage, $CB37
 .assert "kernel-data.inc alias: dynTaskRamPages moved", dynTaskRamPages, $CB3F
-.assert "kernel-data.inc alias: libStartPage moved", libStartPage, $189F
+.assert "kernel-data.inc alias: libStartPage moved", libStartPage, $186F
 .assert "kernel-data.inc alias: libNameLo moved", libNameLo, $CD0C
-.assert "kernel-data.inc alias: libEager moved", libEager, $CD3C
+.assert "kernel-data.inc alias: libEager moved", libEager, $CD54
 .assert "sid: kSidPlay entry stub moved", kSidPlay, $FF7E
 .assert "sid: kSidHush entry stub moved", kSidHush, $FF81
 .assert "ipc: kIpcPost entry stub moved", kIpcPost, $FF84
@@ -1147,16 +1174,16 @@ libNameDir:     .text "dir.lib"; .byte 0
 //  $FF7E pocket, so $FFE9 stays free.
 //  The two tables plus the fill are exactly the distance to the pinned
 //  `gfxRowLutLo`, which is what lets LIB_CALLS grow without moving anything.
-.assert "lib jump tables + fill end at gfxRowLutLo", libThunkTablesEnd, gfxRowLutLo
+.assert "lib jump tables end at or before gfxRowLutLo", (libThunkTablesEnd <= gfxRowLutLo) ? 1 : 0, 1
 .assert "lib thunk tables are exactly LIB_CALLS wide", (((libJumpHi - libJumpLo) == LIB_CALLS) ? 1 : 0) * (((libThunkTablesEnd - libJumpHi) == LIB_CALLS) ? 1 : 0), 1
 .assert "lib descriptors fit below char-shadow", (libEager + MAX_LIBS <= $CE00) ? 1 : 0, 1
-.assert "dynTaskLibMask fits below char-shadow", (dynTaskLibMaskHi + MAX_DYN_TASKS <= $CE00) ? 1 : 0, 1
+.assert "dynTaskLibMask fits below char-shadow", (dynTaskLibMaskTop + MAX_DYN_TASKS <= $0AD0) ? 1 : 0, 1
 .assert "lib loader fits below hardware vectors", (libNameString < $FFFA) ? 1 : 0, 1
 //  The loader band ends at warmSpriteReset ($529E); the three pinned blocks
 //  after it (warmSpriteReset, kbScreenGate, dlProbeFit) end below POOL_BASE.
 .assert "dynload fits before warmSpriteReset ($529E)", (dlLibsEnd <= $529E) ? 1 : 0, 1
-.assert "kernel-data.inc alias: dlPendingErr moved", dlPendingErr, $5297
-.assert "kernel-data.inc alias: dlPendingSlot moved", dlPendingSlot, $5298
+.assert "kernel-data.inc alias: dlPendingErr moved", dlPendingErr, $529A
+.assert "kernel-data.inc alias: dlPendingSlot moved", dlPendingSlot, $529B
 .assert "libstubs fit below data heap", (libStubsEnd <= $1D40) ? 1 : 0, 1
 .assert "shell.asm alias: POOL_BASE moved", POOL_BASE, $5300
 .assert "shell.asm alias: POOL_PAGES changed", POOL_PAGES, 115
@@ -1178,10 +1205,10 @@ libNameDir:     .text "dir.lib"; .byte 0
 .assert "blitGlyphFb fits its pocket (char-shadow is $CE00)", (blitGlyphFbEnd <= $CE00) ? 1 : 0, 1
 //  printGlyphAt is one routine in two runs: the prologue is too big for the
 //  larger pocket, so its tail is a `jmp` away. Neither half may cross the block
-//  that follows its run (taskLo, then the pinned dyn tables).
-.assert "printGlyphAt fits the $1844 pocket (taskLo is $186F)", (printGlyphAtEnd <= $186F) ? 1 : 0, 1
+//  that follows its run (libStartPage, then the library tables).
+.assert "printGlyphAt fits the $1844 pocket (libStartPage is $186F)", (printGlyphAtEnd <= $186F) ? 1 : 0, 1
 .assert "printGlyphAt's tail fits the $CA6B pocket (pinned dyn tables at $CA8C)", (printGlyphAtTailEnd <= $CA8C) ? 1 : 0, 1
-.assert "gfxSurfPrep fits the $CD5C pocket (17B, before the scroll-region data)", (gfxSurfPrepEnd <= $CD6D) ? 1 : 0, 1
+.assert "gfxSurfPrep fits the $CA62 pocket", (gfxSurfPrepEnd <= $CA6B) ? 1 : 0, 1
 .assert "gfxSurfPrep's tail fits the $FFE9 pocket (17B, above kLibHold)", (gfxSurfPrepTailEnd <= $FFFA) ? 1 : 0, 1
 .assert "kernel-data.inc alias: sprInstall moved", sprInstall, $EC17
 .assert "band tail fits below gfx.inc ($ECDC)", (bandTailEnd <= $ECDC) ? 1 : 0, 1
@@ -1200,14 +1227,14 @@ libNameDir:     .text "dir.lib"; .byte 0
 .assert "lib: libHold fits the $1D16 pocket", (libHoldEnd <= $1D40) ? 1 : 0, 1
 .assert "lib: kLibHold entry stub moved", kLibHold, $FFE6
 //  The warm-reboot reset lives at $181D, in the run between spawnCore's
-//  relocated first half and taskLo ($186F) -- the `sprite.lib` name string
+//  relocated first half and libStartPage ($186F) -- the `sprite.lib` name string
 //  follows it at $1839. Same `.pc` caveat as
 //  kLibHold -- lib-hold.inc's `.pc = $1D16` resets the counter again. WARNING: It must
 //  NOT move into the core's growth headroom: that pocket has to stay free for
 //  the core band to grow into.
 .import source "kernel/warm-boot-reset.inc"
 
-.assert "lib: warmBootReset fits below taskLo ($186F)", (warmResetEnd <= $186F) ? 1 : 0, 1
+.assert "lib: warmBootReset fits below libStartPage ($186F)", (warmResetEnd <= $186F) ? 1 : 0, 1
 .assert "lib: warmBootReset leaves the core its headroom", (warmResetEnd <= $181D+$23) ? 1 : 0, 1
 
 // ==========================================
@@ -1225,7 +1252,7 @@ libNameDir:     .text "dir.lib"; .byte 0
 libNameSprite:  .text "sprite.lib"; .byte 0
 .label libNameSpriteEnd = *
 
-.assert "sprite lib name fits below taskLo ($186F)", (libNameSpriteEnd <= $186F) ? 1 : 0, 1
+.assert "sprite lib name fits below libStartPage ($186F)", (libNameSpriteEnd <= $186F) ? 1 : 0, 1
 
 // ==========================================
 //  mouse.lib -- name string

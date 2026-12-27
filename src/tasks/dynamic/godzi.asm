@@ -76,7 +76,8 @@ godziBinStart:
     .word godziEnd - godzi       // +5:  code size
     .byte 8, GZ_ZP_BASE, GZ_ZP_LEN  // +7: data size (8 = args buffer), ZP base, ZP len
     .word (1 << LIB_SID) | (1 << LIB_SPRITE)  // +10: libMask
-    .byte godziNameEnd - godziName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte godziNameEnd - godziName  // +13: name len
 godziName:
     .text "godzi"
 godziNameEnd:

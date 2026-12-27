@@ -20,7 +20,8 @@ speedBinStart:
     .word speedEnd - speed       // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
     .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
-    .byte speedNameEnd - speedName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte speedNameEnd - speedName  // +13: name len
 speedName:
     .text "speed"
 speedNameEnd:

@@ -20,7 +20,8 @@ bannerBinStart:
     .word bannerEnd - banner     // +5:  code size
     .byte 26, 0, 0               // +7:  data size (26B scratch), ZP base, ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_SCREEN)     // +10: libMask
-    .byte bannerNameEnd - bannerName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte bannerNameEnd - bannerName // +13: name len
 bannerName:
     .text "banner"
 bannerNameEnd:

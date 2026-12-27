@@ -45,7 +45,8 @@ sprdemoBinStart:
     .word sprdemoEnd - sprdemo   // +5:  code size
     .byte 0, SPRD_ZP_BASE, SPRD_ZP_LEN  // +7: data size (no args), ZP base, ZP len
     .word (1 << LIB_SPRITE)      // +10: libMask -- the five sprite calls
-    .byte sprdemoNameEnd - sprdemoName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte sprdemoNameEnd - sprdemoName  // +13: name len
 sprdemoName:
     .text "sprdemo"
 sprdemoNameEnd:

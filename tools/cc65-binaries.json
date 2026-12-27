@@ -1,28 +1,28 @@
 {
   "repository": "GordonOS/cc65GordonOS",
-  "tag": "v2.19-gos11",
-  "commit": "8f628578fa278c988cacb2d8e71d98afcadf3068",
-  "short_commit": "8f628578f",
+  "tag": "v2.19-gos12",
+  "commit": "98f5495661e7fb604344c8e81a65cddc27eb87d0",
+  "short_commit": "98f549566",
   "version": "V2.19 - Git d8260a3a6",
   "source": {
-    "url": "https://github.com/GordonOS/cc65GordonOS/archive/8f628578fa278c988cacb2d8e71d98afcadf3068.tar.gz",
-    "sha256": "aa44f3af80c6ad1d41e9a08af458c49061af1c2f4f901ea8dd4ca205d4f2f1a7"
+    "url": "https://github.com/GordonOS/cc65GordonOS/archive/98f5495661e7fb604344c8e81a65cddc27eb87d0.tar.gz",
+    "sha256": "fc587f790423d4d011551a01825ef8abeecd13d1e3ef46b028d9d06b9b50150f"
   },
   "assets": {
     "linux-x64": {
-      "file": "cc65GordonOS-v2.19-gos11-linux-x64.tar.gz",
-      "sha256": "092983e03e5c0d43807363bd6653e5aed8b1d590159289ee1f63db2351ff347c"
+      "file": "cc65GordonOS-v2.19-gos12-linux-x64.tar.gz",
+      "sha256": "cf6efa777ee19b6cc505dc8e5d44f50f79707c0b2799f064b22cbda49b1c23e4"
     },
     "windows-x64": {
-      "file": "cc65GordonOS-v2.19-gos11-windows-x64.zip",
-      "sha256": "58c49360ae695148a2376a55a05631759fe49e0d35923b6e5a022ff07ecd9969"
+      "file": "cc65GordonOS-v2.19-gos12-windows-x64.zip",
+      "sha256": "b80a6c746018a1c8d06320946cb8039fd8fab8eee2e84f1c1fdb6ed05060d40f"
     },
     "macos-x64": {
-      "file": "cc65GordonOS-v2.19-gos11-macos-x64.tar.gz",
-      "sha256": "af84170629c0cbad9a08715e5a7f0123c815922ee435484f28d933ea907fb3de"
+      "file": "cc65GordonOS-v2.19-gos12-macos-x64.tar.gz",
+      "sha256": "d6d9400415024a68aedc28a15ad5c809708e577947ddeedecc5d094e9d983bad"
     },
     "macos-arm64": {
-      "file": "cc65GordonOS-v2.19-gos11-macos-arm64.tar.gz",
+      "file": "cc65GordonOS-v2.19-gos12-macos-arm64.tar.gz",
       "sha256": ""
     }
   }

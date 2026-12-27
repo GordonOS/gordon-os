@@ -9,7 +9,77 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the thirty-second preview.
+Latest release: `v1.2pr` — the thirty-third preview.
+
+---
+
+## v1.2pr — 2026-12-27 (preview release 33)
+
+ABI v10: the dynamic-library id space widens to 24 libraries with 3-byte
+(24-bit) task masks. No new libraries and no split libraries ship in this
+release: ids 0-15 are the existing libraries and ids 16-23 are reserved
+descriptor slots for future work. `ver` still prints `v1.2pr`, `TASK_ABI` is
+now **10**, kernel free space is **83 B across 29 pockets**, and the 29 C task
+binaries remain **102,721 B** (82,745 code, 6,247 fixups; 334 code pages;
+`grchess` is 108 code pages / 115 live pool pages).
+
+**Toolchain pin**
+
+- Released `cc65GordonOS` **`v2.19-gos12`** (commit `98f549566`) and pinned it
+  in `tools/cc65-binaries.json`, CI source/cache keys, build/bootstrap scripts,
+  `NOTICE`, README and C docs. Linux x64, Windows x64 and macOS x64 release
+  archives are pinned; macOS arm64 remains the pinned-source fallback.
+- The fork's `ld65 -t gos` linker output now writes the ABI v10 header:
+  3-byte libMask at `+10..+12`, `name_len` at `+13`, name at `+14`, and
+  `TASK_ABI` 10 at byte 255. All GOS containers are validated against the new
+  layout by `test/gos/run.py` and `tools/check-task-headers.py`.
+
+**ABI v10 header and toolchain plumbing**
+
+- Task/library headers use the 3-byte little-endian `libMask` at `+10..+12`
+  with `name_len` at `+13` and the name at `+14`; the fixup trailer is at
+  `+14+name_len`. `TASK_ABI` is 10, so ABI 9 binaries are refused with loader
+  error 14 (`? built for another gordonOS`).
+- Updated all 73 assembly task/library headers, `gen-task-asm.ps1` and its
+  generated fixup/assemble files, `dynParseHeader`/shell header copy, the C
+  `ld65 -t gos` writer, `check-task-headers.py`, `check-pool-budget.ps1`,
+  `report-sizes.py`, `cc-build.py`, `fuzz_host.py`, py65 tools and the
+  header-sensitive test fixtures.
+- `libMask` declarations, descriptor tables, generated C bindings
+  (`LIB_RESERVED16`..`LIB_RESERVED23`) and docs now describe 24 ids; a task may
+  declare bits 0-23 and the loader rejects/checks all three bytes.
+
+**Kernel library manager**
+
+- `MAX_LIBS` and `LIB_COUNT` are **24**; descriptor arrays are 24 bytes each
+  at `$CD0C-$CD6B` and low runtime arrays start at `$186F`. To keep
+  `LIB_CALLS = 84` (all 11 free call indices 73-83 intact), `taskLo`/`taskHi`
+  moved into the `$E1C8` band spare, `dlPickRollByte` and `libNameReserved`
+  occupy the new `$195F-$1976` pocket, and `gfxRowLutLo` stays anchored at
+  `$1977` (all static LUT/font/taskShadow addresses unchanged).
+- Loader masks are 3 bytes throughout (`dynTaskLibMaskLo/Hi/Top` at
+  `$CD97/$1A13/$0AC8`): parse, ownership checks, registration/unwind, role
+  release/retention, eager release/eviction, pre-evict roll masks and the
+  release walk all handle the top byte. `dlLibRelease` reuses the existing
+  `dleBitSet` helper. `kLibHold` keeps its 8-bit C/assembly contract: bits
+  0-7 keep those libraries, ids 8-23 are always released and the stored mask
+  bytes clear.
+- Cycle ceilings for `dlEvict` were re-baselined (1996 -> 2007, 5078 -> 5089)
+  for the extra mask byte.
+- Note: `LIB_CALLS` remains the practical constraint (11 free indices); the
+  new ids 16-23 are for a later library/split project.
+
+**Tests, docs and images**
+
+- Added `tests/py65/loader_mask24.py` covering a synthetic ABI v10 header with
+  mask bits in the top byte, eager reference counts for ids 16/18, release,
+  top-byte reload/evict handling and `kLibHold` top clear. Header tests,
+  `abi_invariants`, `c_libmask`, `loader_fuzz`, `libhold_masks`, eviction,
+  restore, C runtime and overlay tests pass.
+- Updated memory map, kernel fragmentation, limitations, dynamic-libraries,
+  kernel, architecture, relocatable-task and future-improvements docs;
+  regenerated memory-map facts, README file tree and both REU images.
+- Removed the completed ABI v10 plan from the repository.
 
 ---
 

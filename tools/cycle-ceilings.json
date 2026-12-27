@@ -44,8 +44,8 @@
     "dlLoadCore, a 1 KB task with 32 fixups, empty pool": 6548,
     "dlLoadCore, a 4 KB task with 256 fixups, empty pool": 37762,
     "allocFromPool, 16 pages, every other page used (no fit)": 833,
-    "dlEvict, one 16-page task, no libraries or blocks": 1996,
-    "dlEvict, one 16-page task with an 8-page program-RAM block": 5078,
+    "dlEvict, one 16-page task, no libraries or blocks": 2007,
+    "dlEvict, one 16-page task with an 8-page program-RAM block": 5089,
 
     "printString, 10 characters": 6191,
     "printString, 30 characters": 18015,

@@ -228,6 +228,7 @@ drFound:
     // mask, which would corrupt this slot's libMask (bug: basic + fp).
     lda dlRollMask; sta dynTaskLibMaskLo,y   // per-slot lib mask
     lda dlRollMaskHi; sta dynTaskLibMaskHi,y
+    lda dlRollMaskTop; sta dynTaskLibMaskTop,y
     tya; sta dynTaskId,y       // placeholder = slot index (replaced by real ID after spawn)
     lda #0; sta dynTaskPageCount,y
     lda #$FF; sta dynTaskResidency,y
@@ -279,6 +280,7 @@ dfGotSlot:
     bne dfNoLibs
     lda dynTaskLibMaskLo,y
     ora dynTaskLibMaskHi,y
+    ora dynTaskLibMaskTop,y
     beq dfNoLibs
     jsr dlLibRelease            // Y = slot (clobbers A/X/Y)
     ldy kArg+7                  // restore slot
@@ -403,16 +405,17 @@ dynParseHeader:
     iny; lda (kPtr),y; sta kArg+6
     // ZP len at +9
     iny; lda (kPtr),y; sta kArg+7
-    // +10/+11 -- libMask (16-bit LE)
+    // +10..+12 -- libMask (24-bit LE: bits 0-15 at +10/+11, bits 16-23 at +12)
     iny; lda (kPtr),y; sta dlLibMask
     iny; lda (kPtr),y; sta dlLibMaskHi
-    iny                          // Y = 12
-    // name_len at +12
+    iny; lda (kPtr),y; sta dlLibMaskTop
+    iny                          // Y = 13
+    // name_len at +13
     lda (kPtr),y
     sta dlFixCountLo            // temp store name_len
     tax                         // X = loop counter
-    // srcPtr = kPtr + 13 (name start)
-    lda kPtr; clc; adc #13; sta srcPtr
+    // srcPtr = kPtr + 14 (name start)
+    lda kPtr; clc; adc #14; sta srcPtr
     lda kPtr+1; adc #0; sta srcPtr+1
     // Copy name to (dataPtr)+0, null-terminated.
     // Copies up to 12 chars + null (name_len capped at 12); the caller's
@@ -430,7 +433,7 @@ dphNameCp:
     bne dphNameCp
 dphNameEnd:
     lda #0; sta (dataPtr),y     // null-terminate
-    // the fixup trailer sits at header+13+name_len -- use the REAL name_len
+    // the fixup trailer sits at header+14+name_len -- use the REAL name_len
     // (Y was capped for the copy)
     lda dlFixCountLo            // name_len
     tay
@@ -544,6 +547,8 @@ dlSizeOk:
     sta dlRollMask              // stash the parsed mask -- dlLibRelease (via
     lda dlLibMaskHi             //   dlEvict inside dlLoadCore) clobbers
     sta dlRollMaskHi            //   dlLibMask/dlLibMaskHi, so rollback uses this
+    lda dlLibMaskTop
+    sta dlRollMaskTop
     // Assign the loader's cursor (dlFsSave) from the file we just found,
     // while the value is still intact. It is the master copy for the whole
     // load: dlLoadCore advances it and installs it into reuFsPtr before
@@ -1800,6 +1805,7 @@ dlRegNoRes:
     ldy dlRegSlot
     lda dynTaskLibMaskLo,y
     ora dynTaskLibMaskHi,y
+    ora dynTaskLibMaskTop,y
     beq dlRegNoEager
     jsr dlLibEagerLoad          // C=0 all eager libs resident / C=1 (kArg=code)
     bcc dlRegNoEager
@@ -1894,7 +1900,6 @@ dlRtsReturn:
         rts
 
 // --- Persistent name buffer (copied here from (dataPtr) before spawn) ---
-dynNameBuf:  .fill 12, 0       // max 11 chars + null
 reentFirst:  .byte 0           // 1 = this load is a reentrant FIRST load
 reentResIdx: .byte 0           // residency index for shared-instance spawns
 dlRegSlot:   .byte 0           // dyn slot set by dlRegister (residency tagging)
@@ -2036,6 +2041,9 @@ dleBitSet:
     cpx #8
     bcc dleBsMask
     lda dynTaskLibMaskHi,y
+    cpx #16
+    bcc dleBsMask
+    lda dynTaskLibMaskTop,y
 dleBsMask:
     sta dlLibTmp                // mask byte
     txa
@@ -2053,25 +2061,12 @@ dleBsMask:
 //  NOTE: runs SEI'd (called from dynFree). libFree clobbers dlLibMaskHi,
 //  so the mask hi byte is stashed in dlLibTmp2.
 dlLibRelease:
-    lda dynTaskLibMaskLo,y
-    sta dlLibMask
-    lda dynTaskLibMaskHi,y
-    sta dlLibTmp2               // mask hi (safe from libFree)
+    sty dlLibTmp2               // dyn slot for dleBitSet (survives libFree)
     ldx #0
 libRelLoop:
     cpx #MAX_LIBS
     bcs libRelDone
-    lda dlLibMask
-    cpx #8
-    bcc libRelTest
-    lda dlLibTmp2
-libRelTest:
-    sta dlLibTmp                // current mask byte
-    txa
-    and #7
-    tay
-    lda bitMasks,y
-    and dlLibTmp
+    jsr dleBitSet               // Z=0 iff lib X is declared in this slot
     beq libRelNext
     lda libRefCount,x
     beq libRelNext              // already 0 -> nothing to release. Without
@@ -2104,6 +2099,7 @@ dlRegUnwind:
     ldy dlRegSlot
     lda dynTaskLibMaskLo,y
     ora dynTaskLibMaskHi,y
+    ora dynTaskLibMaskTop,y
     beq duNoLibs
     jsr dlLibRelease            // decrement refcounts, free at 0 (clobbers A/X/Y)
 duNoLibs:
@@ -2224,6 +2220,7 @@ dlCaRts:
 dlEvLibs:
     lda dynTaskLibMaskLo,y
     ora dynTaskLibMaskHi,y
+    ora dynTaskLibMaskTop,y
     beq dlvRts
     jsr dlLibRelease            // Y = slot (decrement + free at 0)
 dlvRts:
@@ -2239,6 +2236,8 @@ dlReLibs:
     sta dlLibMask
     lda dynTaskLibMaskHi,y
     sta dlLibMaskHi
+    lda dynTaskLibMaskTop,y
+    sta dlLibMaskTop
     jsr dlLibRefcount           // re-increment refcounts (all declared libs)
     ldy dlReSlot
     jsr dlLibEagerLoad          // load eager libs; C=0 ok / C=1 fail
@@ -2272,6 +2271,7 @@ dlLibRefcount:
 dlReSlot:   .byte 0
 dlRollMask: .byte 0
 dlRollMaskHi: .byte 0
+dlRollMaskTop: .byte 0
 
 // ==========================================
 //  Caller self-eviction policy

@@ -58,7 +58,8 @@ mouseBinStart:
     .word mouseEnd - mouseCode   // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len (libs: none)
     .word 0                      // +10: reserved (libs consume no libMask)
-    .byte mouseNameEnd - mouseName  // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte mouseNameEnd - mouseName  // +13: name len
 mouseName:
     .text "mouse"
 mouseNameEnd:

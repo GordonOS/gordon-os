@@ -15,7 +15,7 @@
 |---|---|---|
 | VS Code + **VS64** (`rosc.vs64`) | latest | generates `build/build.ninja` from `project-config.json`, supplies the build tasks and the F5 launch flows, and holds the `vs64.*` tool paths |
 | **KickAssembler** | v5.25 | the assembler — used for the kernel *and* for every assembly task and library |
-| **GordonOS cc65 fork** | release `v2.19-gos11` (commit `8f628578f`, binaries report `Git d8260a3a6`; cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`). Prebuilt Linux x64, Windows x64 and macOS x64 archives are published via [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) GitHub Releases (the macOS arm64 archive is built by the release workflow when available; otherwise fall back to `-FromSource`); `tools/bootstrap-toolchain.ps1` downloads the pinned archive for the current platform into `.tools/cc65` (no clone or host compiler needed; if no archive is published for the host, `-FromSource` builds the source archive instead). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
+| **GordonOS cc65 fork** | release `v2.19-gos12` (commit `98f549566`, binaries report `Git d8260a3a6`; cc65 V2.19 base) | the host C toolchain (`cl65`/`ca65`/`ld65`) with the `gos` target, used by `tools/cc-build.py` for the `lang: "c"` tasks (`CC65_DIR` or `vs64.cc65InstallDir`). Prebuilt Linux x64, Windows x64 and macOS x64 archives are published via [GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS) GitHub Releases (the macOS arm64 archive is built by the release workflow when available; otherwise fall back to `-FromSource`); `tools/bootstrap-toolchain.ps1` downloads the pinned archive for the current platform into `.tools/cc65` (no clone or host compiler needed; if no archive is published for the host, `-FromSource` builds the source archive instead). `cc-build.py` needs `lib/gos.lib` and `cfg/gos.cfg` at `<dir>/lib/` or `<dir>/../lib/`; the upstream cc65 V2.19 tag and Debian/Ubuntu `cc65` packages do not provide the `gos` target. See the [cc65 Users Guide](https://cc65.github.io/doc/cc65.html) |
 | **Java JDK** | 8+ (tested with 26) | runs KickAssembler |
 | **Ninja** | ships inside VS64 | runs the kernel build |
 | **VICE** | 3.9+ (GTK3) | the emulator, `x64sc`, driven with the REU image, `-autostartprgmode 1` and `-speed 200` |
@@ -24,7 +24,7 @@
 
 The pinned host versions are validated by `tools/check-toolchain.py`: ordinary local
 builds warn on a mismatch, while CI passes `--strict` (the GordonOS cc65 fork release
-`v2.19-gos11`, commit `8f628578f`, whose binaries report `V2.19 - Git d8260a3a6`, and the
+`v2.19-gos12`, commit `98f549566`, whose binaries report `V2.19 - Git d8260a3a6`, and the
 pinned KickAssembler
 5.25 jar, sha256
 `9592a39336e73a1db8b4a7749256d62d29b113b1c7f0f6c86ea43870ebd9ae1f`). Other cc65 builds
@@ -377,7 +377,7 @@ them.
 
 | You changed | Rebuild |
 |---|---|
-| a kernel source (`src/main.asm`, `src/kernel/*.inc`, `src/tasks/boot.inc`, `src/tasks/tasks.inc`) | `VS64: Build` |
+| a kernel source (`src/main.asm`, `src/kernel/*.inc`, `src/tasks/boot.inc`, `src/tasks/kernel-data.inc`) | `VS64: Build` |
 | a **new** `.inc` for the kernel | add it to `project-config.json` → `sources` first, then `VS64: Build` |
 | a task or library source, or **`tools/tasks.json`** | `Build dynamic tasks` then `Build REU` (**`Build dynamic tasks + REU`**) — no kernel rebuild |
 | a C source (`src/c/*.c`) or runtime/binding (`src/clib/*`, `gos.spec`, regenerate with `gen-clib.py`) | `python tools/cc-build.py` (or `Build dynamic tasks`), then `Build REU` — no kernel rebuild |
@@ -502,7 +502,7 @@ show up on the machine as a wrong number, a stale binary or a garbled screen.
 
 | Gate | Checks |
 |---|---|
-| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (<!-- BEGIN GENERATED:kernel.free_summary -->143 bytes across 34 pockets<!-- END GENERATED:kernel.free_summary -->). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
+| `verify-map.ps1` | the kernel `Memory Map` block against the free-run totals `memory-map.md` publishes (<!-- BEGIN GENERATED:kernel.free_summary -->83 bytes across 29 pockets<!-- END GENERATED:kernel.free_summary -->). It runs the kernel build itself; `-ExpectTotal`/`-ExpectPockets` override the figures for a change that is meant to move them — update the doc in the same commit |
 | `verify-jumptable-docs.ps1` | two things: every address in `kernel.md`'s section headings against `jumptable.inc`, and that every entry is headable in **some** doc — `kernel.md`, its owning `lib-*.md`, or an inventory. An entry no document heads is a gap and fails the gate; an entry documented outside `kernel.md` is reported, not failed |
 | `verify-inventory-docs.ps1` | every address quoted in `kernel-call-inventory.md` and `library-call-inventory.md` against `jumptable.inc`, and — through `gen-call-inventory.ps1 -Check` — every call count in them against the tree |
 | `gen-call-inventory.ps1` | the **numbers** in those two documents: totals, per-file breakdowns and the summary figures. `-Check` reports drift and writes nothing; a rewrite touches no prose and no address, and refuses to write if the result is a different shape |
@@ -1214,7 +1214,7 @@ gordon-os/
 │   │   ├── spr-install.inc Hand a task's sprite state over with the display
 │   │   └── text-blit.inc  Bitmap glyph blitter (blitChar)
 │   └── tasks/
-│       ├── tasks.inc      taskLo/Hi lookup tables
+│       ├── tasks.inc      empty placeholder (taskLo/Hi live in kernel-vars.inc)
 │       ├── kernel-data.inc Shared kernel-data aliases for task binaries
 │       ├── sprite-shadow.inc Shared sprite shadow macros (sprOn/sprColour/...)
 │       ├── boot.inc       Boot task (kDynLoad the shell from the REU FS)

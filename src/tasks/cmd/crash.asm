@@ -17,7 +17,8 @@ crashBinStart:
     .word crashEnd - crash       // +5:  code size
     .byte 16, 0, 0               // +7:  data size (16B scratch), ZP base, ZP len
     .word (1 << LIB_STRING) | (1 << LIB_SCREEN) // +10: libMask
-    .byte crNameEnd - crName     // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte crNameEnd - crName     // +13: name len
 crName:
     .text "crash"
 crNameEnd:

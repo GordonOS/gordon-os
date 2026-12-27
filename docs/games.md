@@ -795,7 +795,8 @@ mgBinStart:
     .word mgEnd - mg              // +5  code size (the entry label FIRST in the body)
     .byte 8, MG_ZP_BASE, MG_ZP_LEN// +7  data size, ZP base, ZP len
     .word (1<<LIB_SPRITE)|(1<<LIB_GFX)  // +10 libMask: eager libs loaded at spawn
-    .byte mgNameEnd - mgName      // +12 name length
+    .byte 0                       // +12 libMask high byte
+    .byte mgNameEnd - mgName      // +13 name length
 mgName:
     .text "mygame"
 mgNameEnd:

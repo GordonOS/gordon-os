@@ -19,7 +19,8 @@ prioBinStart:
     .word prioEnd - prio         // +5:  code size
     .byte 10, 0, 0               // +7:  data size (10B scratch), ZP base, ZP len
     .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
-    .byte prioNameEnd - prioName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte prioNameEnd - prioName // +13: name len
 prioName:
     .text "prio"
 prioNameEnd:

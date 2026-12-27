@@ -106,10 +106,10 @@ class CTask:
         self.data_size = binary[7]
         self.zp_base, self.zp_len = binary[8], binary[9]
         self.flags = binary[2]
-        self.libmask = struct.unpack_from("<H", binary, 10)[0]
-        name_len = binary[12]
-        nfix = struct.unpack_from("<H", binary, 13 + name_len)[0]
-        self.fixup_offset = struct.unpack_from("<H", binary, 15 + name_len)[0]
+        self.libmask = int.from_bytes(binary[10:13], "little")
+        name_len = binary[13]
+        nfix = struct.unpack_from("<H", binary, 14 + name_len)[0]
+        self.fixup_offset = struct.unpack_from("<H", binary, 16 + name_len)[0]
         fixups = [struct.unpack_from("<H", binary, 256 + self.code_size + 2 * i)[0]
                   for i in range(nfix)]
         self.fixups = fixups
@@ -224,9 +224,9 @@ class CTask:
         blob = open(path, "rb").read()
         origin = struct.unpack_from("<H", blob, 3)[0]
         code_size = struct.unpack_from("<H", blob, 5)[0]
-        nlen = blob[12]
-        nfix = struct.unpack_from("<H", blob, 13 + nlen)[0]
-        fixoff = struct.unpack_from("<H", blob, 15 + nlen)[0]
+        nlen = blob[13]
+        nfix = struct.unpack_from("<H", blob, 14 + nlen)[0]
+        fixoff = struct.unpack_from("<H", blob, 16 + nlen)[0]
         base = page << 8
         if base + code_size > 0xC600:
             raise RuntimeError("py65c: %s does not fit the pool from page $%02X"
@@ -272,7 +272,7 @@ class CTask:
         self.mem[po.TASK_HI + self.slot] = self.page
         lib = open(os.path.join(self.root, "tasks-out", "overlaylib.bin"), "rb").read()
         lcode = struct.unpack_from("<H", lib, 5)[0]
-        lnfix = struct.unpack_from("<H", lib, 13 + lib[12])[0]
+        lnfix = struct.unpack_from("<H", lib, 14 + lib[13])[0]
         lo, hi = self.base, self.base + self.code_size
         trap_addrs = set(self.traps) | set(self.names)
         def free_page(page):

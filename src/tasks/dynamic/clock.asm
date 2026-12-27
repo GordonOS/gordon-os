@@ -16,7 +16,8 @@ clockBinStart:
     .word clockEnd - clock       // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
     .word (1 << LIB_TIME) | (1 << LIB_SCREEN)        // +10: libMask
-    .byte clockNameEnd - clockName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte clockNameEnd - clockName // +13: name len
 clockName:
     .text "clock"
 clockNameEnd:

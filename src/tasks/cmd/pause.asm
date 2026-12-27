@@ -19,7 +19,8 @@ pauseBinStart:
     .word pauseEnd - pause       // +5:  code size
     .byte 9, 0, 0                // +7:  data size (9B scratch), ZP base, ZP len
     .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
-    .byte pauseNameEnd - pauseName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte pauseNameEnd - pauseName // +13: name len
 pauseName:
     .text "pause"
 pauseNameEnd:

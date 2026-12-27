@@ -38,6 +38,7 @@ hnydemoBinStart:
     .word hnydemoEnd - hnydemoStart
     .byte 0, HNY_ROW, 6
     .word (1 << LIB_GFX) | (1 << LIB_SID)
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
     .byte hnydemoNameEnd - hnydemoName
 hnydemoName:
     .text "hnydemo"

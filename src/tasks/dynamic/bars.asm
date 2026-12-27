@@ -18,6 +18,7 @@ barsBinStart:
     .word barsEnd - bars         // +5:  code size
     .byte 0, BR_ZP_BASE, BR_ZP_LEN  // +7: data size, ZP base, ZP len
     .word 0                      // +10: libMask
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
     .byte barsNameEnd - barsName
 barsName:
     .text "bars"

@@ -3411,7 +3411,7 @@ which covers a ten-cell field. Reading `$D012` and `frameCount` is free. See
 |---|---|
 | `architecture.md` | Understanding the kernel internals |
 | `src/kernel.inc` | Changing `MAX_TASKS`, timer frequency, ZP layout |
-| `src/tasks.inc` | Adding/removing compile-time tasks |
+| `src/tasks/kernel-data.inc` | Published kernel addresses aliased by assembly tasks |
 | `src/syscall.inc` | Adding new syscalls |
 | `src/scheduler.inc` | Modifying scheduling algorithm |
 | `src/init.inc` | Changing boot sequence, memory config |
@@ -3597,7 +3597,8 @@ ipcsendBinStart:
     .word ipcsendEnd - ipcsendMain  // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len — none needed
     .word (1 << LIB_IPC)         // +10: libMask
-    .byte ipcsendNameEnd - ipcsendName  // +12: name len
+    .byte 0                      // +12: libMask high byte
+    .byte ipcsendNameEnd - ipcsendName  // +13: name len
 ipcsendName:
     .text "ipcsend"
 ipcsendNameEnd:
@@ -3631,7 +3632,8 @@ ipcrecvBinStart:
     .word ipcrecvEnd - ipcrecvMain  // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len — none needed
     .word (1 << LIB_IPC)         // +10: libMask
-    .byte ipcrecvNameEnd - ipcrecvName  // +12: name len
+    .byte 0                      // +12: libMask high byte
+    .byte ipcrecvNameEnd - ipcrecvName  // +13: name len
 ipcrecvName:
     .text "ipcrecv"
 ipcrecvNameEnd:

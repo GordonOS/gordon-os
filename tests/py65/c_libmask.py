@@ -75,7 +75,7 @@ for name, want in sorted(EXPECT.items()):
         check("%s is built" % name, False, path)
         continue
     hdr = open(path, "rb").read(256)
-    mask = struct.unpack_from("<H", hdr, 10)[0]
+    mask = int.from_bytes(hdr[10:13], "little")
     want_mask = 0
     for lib in want:
         want_mask |= LIB[lib]
@@ -86,7 +86,8 @@ for name, want in sorted(EXPECT.items()):
 
 all_libs = 0
 for name, bit in LIB.items():
-    all_libs |= bit
+    if not name.startswith("RESERVED"):
+        all_libs |= bit
 check("every C-bindable library GordonOS offers has a C demo that carries its bit",
       seen == all_libs, "seen %04X all %04X" % (seen, all_libs))
 

@@ -19,7 +19,8 @@ dirBinStart:
     .word dirEnd - dir           // +5:  code size
     .byte 77, 0, 0               // +7:  data size (77B scratch), ZP base, ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_STRING) | (1 << LIB_SCREEN) | (1 << LIB_DIR)  // +10: libMask
-    .byte dirNameEnd - dirName   // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte dirNameEnd - dirName   // +13: name len
 dirName:
     .text "dir"
 dirNameEnd:

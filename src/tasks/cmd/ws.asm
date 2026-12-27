@@ -19,7 +19,8 @@ wsBinStart:
     .word wsEnd - ws             // +5:  code size
     .byte 15, 0, 0               // +7:  data size (15B scratch), ZP base, ZP len
     .word (1 << LIB_STRING) | (1 << LIB_SCREEN)      // +10: libMask (kByteToDec)
-    .byte wsNameEnd - wsName     // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte wsNameEnd - wsName     // +13: name len
 wsName:
     .text "ws"
 wsNameEnd:

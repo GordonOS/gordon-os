@@ -40,21 +40,20 @@ taskSleepTicks:
 //  is an ABI change. The per-task arrays above must therefore keep their TOTAL: they are
 //  KVAR_TASK_ARRAYS long, sized for KVAR_SLOT_ALLOWANCE slots, and this pad gives back
 //  whatever a smaller MAX_TASKS leaves over, so the band stands still. It is a BAND
-//  SPARE (32B at MAX_TASKS = 20, $E1C8): code or data may live here in place, and with
-//  bandSpareE1E8 after it the run is 55B in one piece -- but its size follows
+//  SPARE (32B at MAX_TASKS = 20, $E1C8): code or data may live here in place.
+//  With the tail below it the run is 55B in one piece -- but its size follows
 //  MAX_TASKS, so whatever lives here must move before the slot count is raised.
 .const KVAR_TASK_ARRAYS    = 8     // the per-task arrays from screenLockKPtrLo to taskSleepTicks
 .const KVAR_SLOT_ALLOWANCE = 24    // the slot count the band's addresses were laid out for
 .assert "the band's per-task arrays fit its slot allowance", (MAX_TASKS <= KVAR_SLOT_ALLOWANCE) ? 1 : 0, 1
-taskSleepPad:
-    .fill KVAR_TASK_ARRAYS * (KVAR_SLOT_ALLOWANCE - MAX_TASKS), 0
-
-//  BAND SPARE (23B, $E1E8): nothing reads these bytes -- the line editor keeps its
-//  state at $4008 (main.asm) and time.lib its own buffer. They keep kbFocus and the
-//  band's later addresses where they are; code or data may live here in place, and
-//  they continue taskSleepPad's run. `$ea` like the other sleds in the band.
-bandSpareE1E8:
-    .fill 23, $ea
+//  Task lookup tables occupy 40 bytes of the band spare so the 24-library low
+//  block can start at $186F; bandSpareE1F0 is the remaining 15 bytes below kbFocus.
+taskLo:
+    .fill MAX_TASKS, 0
+taskHi:
+    .fill MAX_TASKS, 0
+bandSpareE1F0:
+    .fill 15, $ea
 
 kbFocus:
     .byte $ff                   // task index that owns keyboard ($ff=none)

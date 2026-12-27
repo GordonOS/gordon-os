@@ -81,7 +81,8 @@ grknoidBinStart:
                                              //      because the score table is WRITTEN
                                              //      (the hold is kept all session), and
                                              //      sid.lib for the three CGSC tunes
-    .byte grknoidNameEnd - grknoidName       // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte grknoidNameEnd - grknoidName       // +13: name len
 grknoidName:
     .text "grknoid"
 grknoidNameEnd:

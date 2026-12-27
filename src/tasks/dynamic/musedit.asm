@@ -29,7 +29,8 @@ museditBinStart:
                                  // +7:  data size, zero page base and length
     .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_SID) | (1 << LIB_SPRITE) | (1 << LIB_MOUSE) | (1 << LIB_OVERLAY)
                                  // +10: fswrite 1 + fsread 9 + sid 5 + overlay 13 lazy, sprite 7 + mouse 8 eager
-    .byte museditNameEnd - museditName // +12: name length
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte museditNameEnd - museditName // +13: name length
 museditName:
     .text "musedit"
 museditNameEnd:

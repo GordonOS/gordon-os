@@ -17,7 +17,8 @@ poolauditBinStart:
     .word poolauditEnd - poolaudit // +5: code size
     .byte 32, 0, 0               // +7:  data size (32B scratch), ZP base, ZP len
     .word (1 << LIB_SCREEN)      // +10: libMask
-    .byte paNameEnd - paName     // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte paNameEnd - paName     // +13: name len
 paName:
     .text "poolchk"
 paNameEnd:

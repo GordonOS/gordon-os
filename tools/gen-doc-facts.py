@@ -96,7 +96,7 @@ def facts_from(rep):
     direct = sum(1 for x in jumps_detail.values() if not x["alias"])
     aliases = len(jumps_detail) - direct
     tables = gf.lib_tables(root=ROOT)
-    lib_count = len(tables.names)
+    lib_count = len(lib)
     lib_calls = len(tables.call_rows)
     cap_m = re.search(r"^\.const\s+LIB_CALLS\s*=\s*(\d+)",
                       (ROOT / "src/main.asm").read_text(encoding="utf-8"), re.M)
@@ -105,7 +105,9 @@ def facts_from(rep):
     capacity = int(cap_m.group(1))
     calls_free = capacity - lib_calls
     lib_ids = gf.lib_ids(root=ROOT)
-    last_id = max(lib_ids.values())
+    shipped_ids = {n: v for n, v in lib_ids.items()
+                   if n[4:].lower() in lib}
+    last_id = max(shipped_ids.values())
     gos_rows = gf.gos_spec_rows(root=ROOT)
     shapes = {s: sum(1 for r in gos_rows if r["shape"] == s)
               for s in gf.SHAPES}
@@ -121,7 +123,9 @@ def facts_from(rep):
                  "|---|---:|---:|---:|"]
     for lib_name in abi["lib_names"]:
         key = lib_name[4:].lower()
-        x = lib[key]
+        x = lib.get(key)
+        if x is None:
+            continue
         pool_rows.append("| `%s.lib` | %s B | %d | %d B |"
                          % (key, comma(x["code_bytes"]), x["code_pages"],
                             x["code_headroom_bytes"]))
@@ -154,7 +158,7 @@ def facts_from(rep):
         "lib.jump_rows_used": str(lib_calls),
         "lib.jump_rows_free": str(calls_free),
         "lib.max_ids": str(abi.get("max_libs")),
-        "lib.ids_used": str(len(lib_ids)),
+        "lib.ids_used": str(len(shipped_ids)),
         "lib.ids_last": str(last_id),
         "lib.ids_range": "0-%d" % last_id,
         "published.entries": str(direct),
@@ -234,7 +238,9 @@ def facts_from(rep):
     facts["kernel.free_runs_table"] = "\n" + "\n".join(free_rows) + "\n"
     for lib_name in abi["lib_names"]:
         key = lib_name[4:].lower()
-        x = lib[key]
+        x = lib.get(key)
+        if x is None:
+            continue
         facts["library.%s.code_bytes" % key] = comma(x["code_bytes"])
         facts["library.%s.pages" % key] = str(x["code_pages"])
         facts["library.%s.headroom" % key] = str(x["code_headroom_bytes"])
@@ -292,7 +298,7 @@ def main():
     tc = rep.get("toolchain", {})
     if tc and not tc.get("canonical"):
         print("gen-doc-facts: note: this report is labelled non-canonical "
-              "(not the pinned GordonOS cc65 fork v2.19-gos11 / KickAssembler 5.25)")
+              "(not the pinned GordonOS cc65 fork v2.19-gos12 / KickAssembler 5.25)")
     facts = facts_from(rep)
     changed = []
     problems = []

@@ -20,7 +20,8 @@ setfontBinStart:
     .word setfontEnd - setfont   // +5:  code size
     .byte 0, 0, 0                // +7:  data size (0), ZP base, ZP len
     .word (1 << LIB_SCREEN)      // +10: libMask -- screen.lib (kShareScreen)
-    .byte setfontNameEnd - setfontName // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte setfontNameEnd - setfontName // +13: name len
 setfontName:
     .text "setfont"
 setfontNameEnd:

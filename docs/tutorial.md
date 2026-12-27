@@ -124,7 +124,8 @@ blinkBinStart:
     .word blinkEnd - blink       // +5:  code size
     .byte 0, 0, 0                // +7:  data size, ZP base, ZP len
     .word 0                      // +10: libMask = 0 (no libraries)
-    .byte blinkNameEnd - blinkName  // +12: name len
+    .byte 0                      // +12: libMask high byte
+    .byte blinkNameEnd - blinkName  // +13: name len
 blinkName:
     .text "blink"
 blinkNameEnd:
@@ -819,7 +820,8 @@ countBinStart:
     .word countEnd - count       // +5:  code size
     .byte 4, 0, 0                // +7:  data size (4B decimal buffer), ZP base/len
     .word (1 << LIB_STRING)      // +10: libMask -- kStrlen is a string.lib call
-    .byte countNameEnd - countName  // +12: name len
+    .byte 0                      // +12: libMask high byte
+    .byte countNameEnd - countName  // +13: name len
 countName:
     .text "count"
 countNameEnd:

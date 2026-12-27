@@ -18,7 +18,7 @@
 # Everything it reads is derived, so none of it can drift:
 #   POOL_PAGES       src/kernel/pool.inc (POOL_SIZE / POOL_PAGE_SIZE)
 #   code size        each tasks-out/*.bin header, offset +5/+6
-#   libMask          each tasks-out/*.bin header, offset +10/+11
+#   libMask          each tasks-out/*.bin header, offset +10..+12 (24-bit)
 #   library order    src/main.asm libNameLo -- that order IS the library id
 #   eager flags      src/main.asm libEager
 #   library sizes    tools/tasks.json (kind = lib) -> tasks-out/<out>
@@ -220,15 +220,15 @@ $libOrder = @()
 foreach ($m in [regex]::Matches($orderMatch.Groups[1].Value, '<libName([A-Za-z0-9]+)')) {
     $libOrder += $m.Groups[1].Value.ToLower() + '.lib'
 }
-$eagerMatch = [regex]::Match($mainText, 'libEager:\s*(?:\r?\n)?\s*\.byte\s*([0-9,\s]+)')
+$eagerMatch = [regex]::Match($mainText, 'libEager:\s*\r?\n((?:\s*\.byte[^\r\n]*\r?\n)+)')
 if (-not $eagerMatch.Success) {
     Write-Error "check-pool-budget: cannot find libEager in src/main.asm"
     exit 1
 }
 $eagerFlags = @()
-foreach ($v in $eagerMatch.Groups[1].Value.Split(',')) {
-    $v = $v.Trim()
-    if ($v -ne '') { $eagerFlags += [int]$v }
+foreach ($line in ($eagerMatch.Groups[1].Value -split "`r?`n")) {
+    $code = ($line -split '//', 2)[0]
+    foreach ($v in [regex]::Matches($code, '\d+')) { $eagerFlags += [int]$v.Value }
 }
 if ($libOrder.Count -ne $eagerFlags.Count) {
     Write-Error "check-pool-budget: libNameLo names $($libOrder.Count) libraries but libEager lists $($eagerFlags.Count)"
@@ -263,7 +263,8 @@ foreach ($entry in $manifest) {
         exit 1
     }
     $codePages = Get-Pages (Get-HeaderField $bin 5)
-    $mask = Get-HeaderField $bin 10
+    $hb = [System.IO.File]::ReadAllBytes($bin)
+    $mask = [int]$hb[10] -bor ([int]$hb[11] -shl 8) -bor ([int]$hb[12] -shl 16)
     $flags = (Get-HeaderField $bin 2) -band 0xFF
 
     $parts = @("code $codePages")

@@ -26,7 +26,8 @@ grviewBinStart:
     .word (1 << LIB_FSREAD)     // +10: libMask -- fsread only: kSetGfxMode is
                                  //   resident kernel code, and nothing here calls
                                  //   a gfx.lib entry
-    .byte grviewNameEnd - grviewName  // +12: name length
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte grviewNameEnd - grviewName  // +13: name length
 grviewName:
     .text "grview"
 grviewNameEnd:

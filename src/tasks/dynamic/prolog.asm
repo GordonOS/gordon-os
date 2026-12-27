@@ -34,7 +34,8 @@ prologBinStart:
                                  // +10: libMask -- string.lib (kReadString, kStrcmp),
                                  //      overlay.lib (the pieces of prolog.ovl) and
                                  //      fswrite.lib (save/1), lazy
-    .byte prologNameEnd - prologName // +12: name length
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte prologNameEnd - prologName // +13: name length
 prologName:
     .text "prolog"
 prologNameEnd:

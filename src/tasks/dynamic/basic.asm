@@ -54,9 +54,10 @@ basicBinStart:
     .byte ZP_BASE                // +8:  ZP base
     .byte ZP_LEN                 // +9:  ZP len
     .word (1 << LIB_FSREAD) | (1 << LIB_FSWRITE) | (1 << LIB_GFX) | (1 << LIB_FP)  // +10: libMask
-    .byte name_end - taskName    // +12: name len
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
+    .byte name_end - taskName    // +13: name len
 taskName:
-    .text "basic"                // +13: name (5 chars)
+    .text "basic"                // +14: name (5 chars)
 name_end:
     .word 0                      // fixup_count (16-bit -- written by the build)
     .word 0                      // fixup_offset (written by the build)

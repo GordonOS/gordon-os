@@ -65,6 +65,7 @@ bchdemoBinStart:
     .word bchdemoEnd - bchdemoStart
     .byte 0, 0, 0                 // data size 0; no ZP window
     .word (1 << LIB_GFX) | (1 << LIB_SID)
+    .byte 0                      // +12: libMask high byte (ids 16-23 use this byte)
     .byte bchdemoNameEnd - bchdemoName
 bchdemoName:
     .text "bchdemo"

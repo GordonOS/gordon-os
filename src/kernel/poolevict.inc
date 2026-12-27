@@ -35,6 +35,7 @@
 dlPreEvict:
     lda dlRollMask
     ora dlRollMaskHi
+    ora dlRollMaskTop
     bne dlPreDo                 // no declared libs -> nothing to pre-evict
     clc
     rts
@@ -143,11 +144,7 @@ dlEagerLibPages:
 dlElpLoop:
     cpx #MAX_LIBS
     bcs dlElpDone
-    lda dlRollMask
-    cpx #8
-    bcc dlElpLo
-    lda dlRollMaskHi
-dlElpLo:
+    jsr dlPickRollByte
     sta dlLibTmp                // current mask byte
     txa
     and #7
