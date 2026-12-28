@@ -149,7 +149,8 @@ CC65_TARGET_LIB = "gos.lib"
 
 CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.s", "gosdata.s", "errno.c", "write.s",
              "read.s", "waitkey.s", "fsres.s", "fmtvars.s", "heapvars.s", "heap.s",
-             "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s", "sem.s", "math.c",
+             "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s", "sem.s",
+             "ipc_claim.c", "ipc_release.c", "ipc_owner.c", "math.c",
              "fp_ftoa.c",
              "file_dispatch.c", "file_state.c", "file_util.c", "file_open.c",
              "file_close.c", "file_lseek.c", "file_read.c", "file_write.c",

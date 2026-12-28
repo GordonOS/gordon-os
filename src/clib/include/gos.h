@@ -66,4 +66,15 @@ void __fastcall__ gos_sem_init (unsigned char index, unsigned char count);
 void __fastcall__ gos_sem_wait (unsigned char index);
 void __fastcall__ gos_sem_signal (unsigned char index);
 
+/* Cooperative ipc.lib channel ownership over kIpcPost control sub-ops.
+ * code: 0..3 = byte channels, 4..7 = block channels (IPC_CH_BYTE/BLOCK).
+ * role: IPC_ROLE_PRODUCER / IPC_ROLE_CONSUMER (or IPC_ROLE_ALL on release).
+ * Return 0 on success, 1 refused; ipc_owner fills owners[0]=producer,
+ * owners[1]=consumer ($FF = unclaimed). Claims are cooperative: release
+ * before exit; a partner may force-release with IPC_ROLE_ALL after a peer
+ * is gone. See docs/lib-ipc.md. */
+unsigned char __fastcall__ ipc_claim (unsigned char code, unsigned char role);
+unsigned char __fastcall__ ipc_release (unsigned char code, unsigned char role);
+unsigned char __fastcall__ ipc_owner (unsigned char code, unsigned char *owners);
+
 #endif /* GOS_H */

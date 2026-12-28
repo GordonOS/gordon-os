@@ -646,12 +646,33 @@ t = CTask(ROOT, "cipc", page=0x60, slot=1, is_com=True)
 ipc_bytes = []
 ipc_blocks = []
 ipc_calls = []
+ipc_owner = [0xFF, 0xFF]
 
 
 def ipc_post():
     ch, val, src = t.mpu.x, t.mpu.a, t._rd(KPTR)
     ipc_calls.append(("post", ch, val, src))
-    if 0 <= ch < 4:
+    if 0xE0 <= ch < 0xE8:                  # cooperative claim + code
+        code = ch - 0xE0
+        if code == 0 and val < 2:
+            ipc_owner[val] = 1
+            t._cflag(0)
+        else:
+            t._cflag(1)
+    elif 0xE8 <= ch < 0xF0:                # release + code
+        code = ch - 0xE8
+        if code == 0:
+            ipc_owner[0] = ipc_owner[1] = 0xFF
+        t._cflag(0)
+    elif 0xF0 <= ch < 0xF8:                # owner query + code
+        code = ch - 0xF0
+        if code == 0:
+            t.mem[src] = ipc_owner[0]
+            t.mem[src + 1] = ipc_owner[1]
+            t._cflag(0)
+        else:
+            t._cflag(1)
+    elif 0 <= ch < 4:
         ipc_bytes.append(val)
         t._cflag(0)
     elif 0x80 <= ch < 0x84:
@@ -698,7 +719,7 @@ def ipc_pick():
 
 install(t, {"kIpcPost": ipc_post, "kIpcPick": ipc_pick})
 out = t.run()
-want = ["cipc: ipc.lib byte and block channels from C"]
+want = ["cipc: ipc.lib byte and block channels from C", "claim ok"]
 want += ["ch0 pick %d = %02x" % (i, 0x40 + i) for i in range(8)]
 want += ["empty pick = -1", "block frame len=64 rx0=1 rx63=64", "cipc: done"]
 check("cipc round-trips a byte channel and a 64-byte block channel",

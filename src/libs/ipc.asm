@@ -71,6 +71,25 @@
 //
 //  WARNING: 63 OF THE 64 FRAMES PER CHANNEL ARE USABLE. The ring leaves one frame
 //  empty so that "full" and "empty" stay distinct, exactly as the byte rings do.
+//
+//  COOPERATIVE CHANNEL OWNERSHIP (X = $E0..$F7 on kIpcPost). A pair can claim
+//  a byte or block channel so the library records which task is its producer
+//  and which is its consumer. Claims are cooperative: the owner is expected to
+//  release before exit, and a partner may force-release (role 2) after it has
+//  confirmed the other side is gone. There is no kernel death hook; a killed
+//  owner leaves its claim in place until another task clears it.
+//
+//      X = $E0 + channel_code (0..7), A = role (0 producer, 1 consumer)
+//          -> C=0 claimed (or already ours); C=1 refused, A = current owner
+//      X = $E8 + channel_code, A = role (0, 1, or 2 = release both)
+//          -> C=0 released / already unclaimed; C=1 refused, A = current owner
+//      X = $F0 + channel_code, kPtr = 2-byte result
+//          -> writes producer owner to (kPtr), consumer owner to (kPtr+1)
+//          -> C=0; both $FF means unclaimed
+//  Channel codes: 0..3 = byte channels 0..3, 4..7 = block channels 0..3.
+//  Once a channel has a recorded producer/consumer, a call from any other task
+//  is refused (C=1, same as an empty/out-of-range pick); an unclaimed channel
+//  keeps the old open behaviour for existing tasks.
 // ==========================================
 
 .encoding "screencode_mixed"
@@ -126,6 +145,15 @@ ipcCode:
 .const IPC_BLK_USED     = IPC_BLK_CHANNELS * IPC_BLK_FRAMES   // = the bank's 256 frames
 .const IPC_BLK_BANK     = REU_IPC_BASE / $10000               // the bank they live in
 
+//  Cooperative ownership control sub-ops (X on kIpcPost; see the header above).
+.const IPC_CH_COUNT      = IPC_CHANNELS + IPC_BLK_CHANNELS   // 8 ownership slots
+.const IPC_CTL_CLAIM     = $E0          // $E0-$E7: claim channel code 0..7
+.const IPC_CTL_RELEASE   = $E8          // $E8-$EF: release channel code 0..7
+.const IPC_CTL_OWNER     = $F0          // $F0-$F7: query owner pair at kPtr
+.const IPC_ROLE_PROD     = 0            // producer role
+.const IPC_ROLE_CONS     = 1            // consumer role
+.const IPC_ROLE_ALL      = 2            // release both roles (cooperative recovery)
+
 // ==========================================
 //  ipcPost -- kIpcPost: append byte A to the pipe
 // ==========================================
@@ -150,16 +178,156 @@ ipcCode:
 //  indices -- a task pair on channel 0 would freeze and silently scribble channel
 //  3's head.
 ipcPost:
+    cpx #IPC_CTL_CLAIM
+    bcs ipcControl               // $E0-$FF: cooperative ownership + status
     cpx #IPC_CHANNELS
-    bcc ipcPostByte              // 0-3: the byte pipe
+    bcs ipcPostNotByte
+    jmp ipcPostByte              // 0-3: the byte pipe
+ipcPostNotByte:
     cpx #IPC_BLK_CODE            // below $80 there is nothing...
     bcc ipcPostBad
     cpx #IPC_BLK_CODE+IPC_BLK_CHANNELS
-    bcc ipcBlkSend               // ...$80-$83 are the block frames
+    bcs ipcPostBad
+    jmp ipcBlkSend               // ...$80-$83 are the block frames
 ipcPostBad:
     sec                          // C=1, nothing stored -- and NO `pla`, because the
     rts                          //   range check ran before anything was parked
+
+// ==========================================
+//  Cooperative ownership control (sub-ops in X = $E0..$FF)
+// ==========================================
+ipcControl:
+    cpx #IPC_CTL_RELEASE
+    bcc ipcCtlClaim              // $E0-$E7
+    cpx #IPC_CTL_OWNER
+    bcc ipcCtlRelease            // $E8-$EF
+    cpx #IPC_CTL_OWNER + IPC_CH_COUNT
+    bcs ipcPostBad               // $F8-$FF: invalid control op
+    // fall through: owner query $F0-$F7
+ipcCtlOwner:
+    txa
+    and #$07
+    tax                          // X = channel code
+    ldy #0
+    lda ipcProdOwner,x
+    sta (kPtr),y
+    iny
+    lda ipcConsOwner,x
+    sta (kPtr),y
+    clc
+    rts
+ipcCtlClaim:
+    pha                          // save role (A)
+    txa
+    and #$07
+    tax                          // X = channel code
+    pla                          // A = role
+    jmp ipcClaimOne
+ipcCtlRelease:
+    pha                          // save role (A)
+    txa
+    and #$07
+    tax                          // X = channel code
+    pla                          // A = role
+    jmp ipcReleaseOne
+
+// ipcClaimOne: X = channel code 0..7, A = role (0/1)
+// C=0 claimed or already ours, A = caller's task slot
+// C=1 refused, A = existing owner (or $FF for an invalid role)
+ipcClaimOne:
+    cmp #2
+    bcs ipcClaimBad
+    cmp #IPC_ROLE_CONS
+    beq ipcClaimCons
+    lda ipcProdOwner,x
+    cmp #$FF
+    beq ipcClaimGetProd
+    cmp curTask
+    bne ipcClaimRefused
+ipcClaimOurs:
+    lda curTask
+    clc
+    rts
+ipcClaimGetProd:
+    lda curTask
+    sta ipcProdOwner,x
+    clc
+    rts
+ipcClaimCons:
+    lda ipcConsOwner,x
+    cmp #$FF
+    beq ipcClaimSetCons
+    cmp curTask
+    bne ipcClaimRefused
+    lda curTask
+    clc
+    rts
+ipcClaimSetCons:
+    lda curTask
+    sta ipcConsOwner,x
+    clc
+    rts
+ipcClaimRefused:
+    sec
+    rts
+ipcClaimBad:
+    lda #$FF
+    sec
+    rts
+
+// ipcReleaseOne: X = channel code 0..7
+// A = 0 producer / 1 consumer (own role) / 2 both roles (cooperative recovery)
+// C=0 released or already unclaimed; C=1 refused, A = current owner
+ipcReleaseOne:
+    cmp #IPC_ROLE_ALL
+    beq ipcReleaseAll
+    bcs ipcReleaseBad
+    cmp #IPC_ROLE_CONS
+    beq ipcReleaseCons
+    lda ipcProdOwner,x
+    cmp #$FF
+    beq ipcReleaseOk
+    cmp curTask
+    bne ipcReleaseRefused
+    lda #$FF
+    sta ipcProdOwner,x
+ipcReleaseOk:
+    lda #0
+    clc
+    rts
+ipcReleaseCons:
+    lda ipcConsOwner,x
+    cmp #$FF
+    beq ipcReleaseOk
+    cmp curTask
+    bne ipcReleaseRefused
+    lda #$FF
+    sta ipcConsOwner,x
+    lda #0
+    clc
+    rts
+ipcReleaseAll:
+    lda #$FF
+    sta ipcProdOwner,x
+    sta ipcConsOwner,x
+    lda #0
+    clc
+    rts
+ipcReleaseRefused:
+    sec
+    rts
+ipcReleaseBad:
+    lda #$FF
+    sec
+    rts
 ipcPostByte:
+    ldy ipcProdOwner,x           // not producer-claimed, or claimed by us?
+    cpy #$FF
+    beq ipcPostByteGo
+    cpy curTask
+    beq ipcPostByteGo
+    jmp ipcPostBad
+ipcPostByteGo:
     tay                          // park the byte in Y for a moment...
     txa
     pha                          // ...park the CHANNEL (lower on the stack)...
@@ -212,9 +380,23 @@ ipcPostWait:
 //  Clobbers A, X, Y, kPtr (read only), kArg..kArg+4.
 ipcBlkSend:
     cmp #0                       // a length of 0 is not "nothing to send": the DMA
-    beq ipcPostBad               //   counts down to zero, so it would move 65536
-                                 //   bytes and run over the whole bank
+    bne ipcBlkLenOk              //   counts down to zero, so it would move 65536
+    jmp ipcPostBad               //   bytes and run over the whole bank
+ipcBlkLenOk:
     pha                          // park the length...
+    txa
+    and #IPC_BLK_MASK_CH
+    clc
+    adc #IPC_CHANNELS            // ownership code 4..7 for block channel 0..3
+    tax
+    ldy ipcProdOwner,x           // not producer-claimed, or claimed by us?
+    cpy #$FF
+    beq iblkRoleOk
+    cpy curTask
+    beq iblkRoleOk
+    pla                          // discard parked length
+    jmp ipcPostBad
+iblkRoleOk:
     txa
     pha                          // ...and the channel code on top of it
 iblkSRetry:
@@ -295,6 +477,23 @@ ipcPickW:
     and #~IPC_BLK_CODE & $ff
     cmp #IPC_CHANNELS            // the same four of each kind
     bcs ipcPickEmpty             // out of range: refused, never waited on
+    txa
+    bmi ipcPickWBlk              // block channel code ($80-$83)
+    jsr ipcConsAllowed           // byte code 0..3
+    bcs ipcPickEmpty             // claimed by another consumer: refuse at once
+    jmp ipcPickWLp
+ipcPickWBlk:
+    txa
+    and #IPC_BLK_MASK_CH
+    clc
+    adc #IPC_CHANNELS
+    tax
+    jsr ipcConsAllowed
+    bcs ipcPickEmpty
+    txa
+    and #IPC_BLK_MASK_CH
+    ora #IPC_BLK_CODE
+    tax
 ipcPickWLp:
     txa
     pha
@@ -321,7 +520,21 @@ ipcPickOnce:
 ipcPickEmpty:
     sec                          // out of range or empty: nothing was consumed
     rts
+ipcConsAllowed:
+    ldy ipcConsOwner,x
+    cpy #$FF
+    beq ipcConsOk
+    cpy curTask
+    bne ipcConsNo
+ipcConsOk:
+    clc
+    rts
+ipcConsNo:
+    sec
+    rts
 ipcPickByte:
+    jsr ipcConsAllowed
+    bcs ipcPickEmpty
     lda ipcRingLo,x
     sta kPtr                     // kPtr = this channel's ring (see ipcPost)
     lda ipcRingHi,x
@@ -350,6 +563,13 @@ ipcPickByte:
 //  never overwrite the frame mid-transfer.
 //  Clobbers A, X, Y, kPtr (read only), kArg..kArg+4.
 ipcBlkPick:
+    txa
+    and #IPC_BLK_MASK_CH
+    clc
+    adc #IPC_CHANNELS            // ownership code 4..7
+    tax
+    jsr ipcConsAllowed
+    bcs ipcPickEmpty
     txa
     and #IPC_BLK_MASK_CH
     tay                          // Y = the block channel
@@ -390,6 +610,13 @@ ipcBlkPick:
 //  Library data -- ONE copy, shared by every consumer, which is what makes this
 //  a mailbox rather than a per-task buffer.
 // ==========================================
+//  Cooperative ownership table: one producer and one consumer per channel
+//  (byte codes 0..3, block codes 4..7), $FF = unclaimed. Written only by
+//  control sub-ops; read by post/pick to enforce a recorded role. No kernel
+//  death cleanup exists -- release (or force-release) is cooperative.
+ipcProdOwner: .fill IPC_CH_COUNT, $FF
+ipcConsOwner: .fill IPC_CH_COUNT, $FF
+
 ipcHead:     .fill IPC_CHANNELS, 0   // producer's write index, one per channel
 ipcTail:     .fill IPC_CHANNELS, 0   // consumer's read index, one per channel
 ipcBlkHead:  .fill IPC_BLK_CHANNELS, 0   // the same pair for the block frames

@@ -136,7 +136,10 @@ C64 itself: the toolchain is host-side, like KickAssembler.
   backpressure rather than spinning, a pick that can wait for the next message
   (the consumer has it on its next turn), and no caller zero page — plus four **block
   channels** that carry whole 256-byte frames through REU bank 250, one DMA per
-  message, for payloads a byte ring is the wrong shape for. See [lib-ipc.md](lib-ipc.md).
+  message, for payloads a byte ring is the wrong shape for. Cooperative channel
+  ownership (`IPC_CTL_CLAIM/RELEASE/OWNER`) records producer/consumer roles,
+  enforces them on post/pick, and leaves death cleanup explicit/cooperative;
+  block channel pairs form two mailbox conventions. See [lib-ipc.md](lib-ipc.md).
 
 ## 3. Memory: one pool, two directions
 

@@ -12,14 +12,14 @@ payloads a byte ring is the wrong shape for — see [The block half](#the-block-
 | | |
 |---|---|
 | Lib ID | 6 |
-| Entries | 2 (`kIpcPost`, `kIpcPick`) — `X` selects the channel; `kIpcPick` with `X` + `$40` waits for a message |
+| Entries | 2 (`kIpcPost`, `kIpcPick`) — `X` selects the channel; `kIpcPick` with `X` + `$40` waits for a message; `kIpcPost` with `X = $E0..$F7` is cooperative ownership control |
 | Byte channels | 4 (`0`–`3`), independent, each with its own ring and indices |
 | Block channels | 4 (`$80`–`$83`), each 64 frames of 256 bytes in REU bank 250 |
 | Load policy | **lazy** — the first call cold-loads it; declare `libMask` bit 6 (`$0040`) |
 | Call indices | 33–34 (jump entries patched via `libJumpLo/Hi`, restored via `libColdOp/Lo/Hi`) |
 | Kernel entry points | `kIpcPost` (`$FF84`), `kIpcPick` (`$FF87`) |
 | Source | `src/libs/ipc.asm` |
-| Pool footprint | **5 pages** (1132 bytes of code, 31 fixups) |
+| Pool footprint | **6 pages** (1433 bytes of code, 58 fixups) |
 | REU footprint | **64KB** — bank 250 (`REU_IPC_BASE`), held out of the FS data region |
 | Caller ZP | **none** — no zero page is needed or claimed |
 | Clobbers | A, X, Y and `kPtr`/`kPtr+1` (see below) |
@@ -62,6 +62,37 @@ payloads a byte ring is the wrong shape for — see [The block half](#the-block-
 - ⚠️ **A library can declare neither ZP nor a filesys reference** (a library's
   `libMask` is structurally `0`). If a participant needs to read or write the
   REU FS, that task must declare the filesystem half it calls itself.
+
+## Cooperative ownership, SEND/RECEIVE convention and cleanup
+
+The two entries also provide a **cooperative** ownership layer so a producer/consumer pair can claim a channel and agree on its roles. There is no kernel death hook and no library semaphore: an owner must release before exit, and a surviving partner may force-release after confirming the other side is gone.
+
+- **Channel codes:** `0..3` = byte channels `0..3`; `4..7` = block channels `0..3`.
+- **Claim — `kIpcPost` with `X = $E0 + code`, `A = role`:**
+  - roles: `0` producer, `1` consumer;
+  - `C=0`, `A = caller's task slot` when claimed (or already owned by the caller);
+  - `C=1`, `A = existing owner` when another task owns that role, or `A = $FF` for an invalid role.
+- **Release — `kIpcPost` with `X = $E8 + code`, `A = role`:**
+  - role `0`/`1` releases the caller's own producer/consumer claim (`C=0`, idempotent if already unclaimed);
+  - role `2` (`IPC_ROLE_ALL`) force-releases **both** claims on that channel (`C=0`); use it only for cooperative recovery after a peer has died or been killed;
+  - `C=1`, `A = current owner` when another task owns the role.
+- **Owner query — `kIpcPost` with `X = $F0 + code`, `kPtr = out`:**
+  - writes producer owner to `(kPtr)`, consumer owner to `(kPtr+1)`; `$FF` means unclaimed; `C=0`.
+- **Enforcement:** once a role is recorded, `kIpcPost`/`kIpcPick` on that channel require the matching current task (`curTask`); a wrong-role post returns `C=1`, a wrong-role pick returns `C=1` immediately (even with `IPC_WAIT`), and nothing is stored/consumed. An **unclaimed** channel keeps the original open behaviour, so existing tasks that never claim are unaffected.
+- **Clobbers:** control sub-ops use A, X, Y and, for owner query, `kPtr`/`kPtr+1`; they do not touch the rings.
+- **Death is cooperative:** neither the kernel nor the library notices a dead owner. The documented protocol is: normal exits call release for the roles the task owns; if a peer is killed or crashes, its partner confirms it is gone and calls force release (`role 2`) on the channels it owned before reclaiming them. A blocked waiting pick on a dead producer still needs the consumer to be killed or released by another task.
+
+**Mailbox 0/1 convention (SEND/RECEIVE):** the four block channels form two cooperative request/reply mailboxes:
+
+| Mailbox | Request channel | Reply channel |
+|---|---|---|
+| 0 | block channel 0 (`X = $80`, code `4`) | block channel 1 (`X = $81`, code `5`) |
+| 1 | block channel 2 (`X = $82`, code `6`) | block channel 3 (`X = $83`, code `7`) |
+
+- **Client:** claims producer on the request channel and consumer on the reply channel; sends requests with `kIpcPost` on the request channel and receives replies with `kIpcPick` (optionally `+ $40`/`IPC_WAIT`) on the reply channel.
+- **Server:** claims consumer on the request channel and producer on the reply channel; receives requests and sends replies on those channels.
+- **Frame header convention:** byte 0 = opcode, byte 1 = sequence/request id, bytes 2.. = payload (zero or more bytes; a block frame still carries at least 2 bytes for the header). The server echoes the sequence id in the reply header. The library does not enforce the header; it is the documented protocol on top of the block frame length.
+- **C usage:** include `<gos.h>`. The cooperative wrappers are `unsigned char ipc_claim (unsigned char code, unsigned char role)`, `unsigned char ipc_release (unsigned char code, unsigned char role)` and `unsigned char ipc_owner (unsigned char code, unsigned char *owners)` (return 0 on success, 1 refused; `owners[0]` producer, `owners[1]` consumer, `$FF` unclaimed). The constants `IPC_CH_BYTE(c)`, `IPC_CH_BLOCK(c)`, `IPC_ROLE_PRODUCER`, `IPC_ROLE_CONSUMER`, `IPC_ROLE_ALL`, `IPC_CTL_CLAIM`, `IPC_CTL_RELEASE`, `IPC_CTL_OWNER` and matching macros `IPC_CLAIM_CH`, `IPC_RELEASE_CH`, `IPC_OWNER_CH` are in `<gordonos_extra.h>`. `cipc` demonstrates the wrappers; the mailbox pair claims are just the two channel claims above, and release/force-release follows the same cooperative rules.
 
 ## `kIpcPost` — push a byte into a channel
 
@@ -386,19 +417,14 @@ output points at the index arithmetic.
   library semaphore leaves it locked, because the kernel's death-release scan
   only knows its own `semCount`/`semOwner` pool. See
   [`future-improvements.md`](future-improvements.md).
-- **Four channels of each kind, and no more.** Both sets are fixed and anonymous:
-  a pair agrees out of band (a convention, or a byte in the task header) which
-  index is theirs, and nothing detects two pairs picking the same one. A fifth
-  byte channel means growing `IPC_CHANNELS`, the two pointer tables and the ring
-  block — a code change plus two more pool pages, not a runtime allocation; a
-  fifth block channel would mean finding another bank.
+- **Four channels of each kind, and no more.** Both sets are fixed; the cooperative claim table records a producer and consumer per channel (and refuses conflicting claims), but a pair still has to agree which channel/mailbox to claim. A fifth byte channel means growing `IPC_CHANNELS`, the two pointer tables and the ring block — a code change plus two more pool pages, not a runtime allocation; a fifth block channel would mean finding another bank.
 - **No message boundaries on the byte channels.** They are a byte stream — no
   framing, no sizes, no priority. The block channels *do* carry a length per
-  frame; what they do not carry is a protocol, a sequence number or a reply.
+  frame; the mailbox convention adds an opcode/sequence header on top, but the library does not enforce it or generate replies.
 - **The wait is a yield loop, not a sleep.** A waiting `kIpcPick` runs once each
   scheduling round until the message comes: no latency, but a turn of CPU per
   round while it waits, and no timeout.
-- **No protocol on death.** Nothing here notices that the other side is gone.
+- **No automatic protocol on death.** Nothing here notices that the other side is gone; ownership cleanup is cooperative (explicit release or force release by the partner), and a waiting pick on a dead producer still requires killing or releasing the waiter. Kernel-side death cleanup would need a kernel hook (see [`future-improvements.md`](future-improvements.md)).
 
 ## See also
 

@@ -586,11 +586,11 @@
       "live_pages": 36
     },
     "cipc": {
-      "binary_bytes": 1273,
-      "code_bytes": 903,
-      "code_pages": 4,
-      "fixups": 56,
-      "live_pages": 16
+      "binary_bytes": 1736,
+      "code_bytes": 1300,
+      "code_pages": 6,
+      "fixups": 89,
+      "live_pages": 19
     },
     "cjoy": {
       "binary_bytes": 750,
@@ -755,9 +755,9 @@
     }
   },
   "c_totals": {
-    "binary_bytes": 103320,
-    "code_bytes": 83254,
-    "fixups": 6292,
+    "binary_bytes": 103783,
+    "code_bytes": 83651,
+    "fixups": 6325,
     "task_count": 29
   },
   "description": "Size/layout/ABI ratchet baseline; regenerate deliberately with tools/report-sizes.py --baseline tools/hardening-baseline.json",
@@ -845,15 +845,15 @@
       "fixups": 213
     },
     "ipc": {
-      "code_bytes": 1132,
-      "code_headroom_bytes": 148,
-      "code_pages": 5,
+      "code_bytes": 1433,
+      "code_headroom_bytes": 103,
+      "code_pages": 6,
       "entries": [
         "kIpcPost",
         "kIpcPick"
       ],
       "entry_count": 2,
-      "fixups": 31
+      "fixups": 58
     },
     "joy": {
       "code_bytes": 99,
