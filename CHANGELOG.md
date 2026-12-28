@@ -9,9 +9,40 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the thirty-fifth preview.
+Latest release: `v1.2pr` — the thirty-sixth preview.
 
 ---
+
+## v1.2pr — 2026-12-28 (preview release 36)
+
+Cooperative SEND/RECEIVE IPC in `ipc.lib`: channel ownership control sub-ops,
+role enforcement, cooperative mailbox 0/1 convention and C wrappers. No
+kernel, ABI, REU-format or `cc65GordonOS` change. `ver` still prints `v1.2pr`,
+`TASK_ABI` is **10**, kernel free space is **83 B across 29 pockets**,
+`ipc.lib` is **1,433 B / 6 pool pages / 58 fixups** (103 B page headroom), and
+the 29 C task binaries total **103,783 B** (83,651 code, 6,325 fixups; 337
+code pages). Only `cipc` changed among the shipped C tasks (**1,736 B / 1,300
+code / 6 code pages / 89 fixups / 19 live pages**).
+
+- **Ownership control sub-ops on `kIpcPost`:** `X = $E0 + code` claim,
+  `$E8 + code` release (role 2 force-releases both roles), `$F0 + code` query
+  owner pair into `kPtr` (codes 0-3 byte channels, 4-7 block channels; `$FF` =
+  unclaimed). Claims are cooperative: explicit release before exit, or partner
+  force-release after a peer is gone; no kernel death hook.
+- **Role enforcement:** once a channel has a recorded producer/consumer, a
+  wrong-role/task post or pick is refused (`C=1`, including a waiting pick
+  immediately); unclaimed channels keep the original open behaviour.
+- **Mailbox 0/1 convention:** block channel pairs (0,1)/(2,3) with client/server
+  role claims and a 2-byte opcode/sequence header; cooperative release/reclaim.
+- **C support:** `<gos.h>` adds `ipc_claim`, `ipc_release`, `ipc_owner` over the
+  control sub-ops (task-local archive members, linked only when called);
+  `<gordonos_extra.h>` adds channel/role/control constants and helper macros;
+  `cipc` demonstrates claim/owner/release around its byte channel.
+- **Tests/docs:** added `tests/py65/ipc_coop.py`; updated `docs/lib-ipc.md`,
+  `docs/c-reference.md`, `docs/c.md`, `docs/features.md`, `tests/README.md`,
+  generated memory-map facts and hardening/codegen baselines; trimmed
+  `docs/future-improvements.md` §1 to the remaining kernel-side automatic
+  cleanup / library semaphore / `SYS_RECV` work.
 
 ## v1.2pr — 2026-12-28 (preview release 35)
 
