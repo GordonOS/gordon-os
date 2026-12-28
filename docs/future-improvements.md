@@ -87,13 +87,11 @@ pinned address — and today that means **<!-- BEGIN GENERATED:kernel.largest_si
 
 ## Roadmap
 
-### 1. SEND/RECEIVE IPC — the missing half
+### 1. SEND/RECEIVE IPC — automatic cleanup half
 
-**Effort:** Low for the wiring (task-side), Medium for ownership (the design is the
-blocker, not the bytes)
+**Status:** the **cooperative** half ships in `ipc.lib` (zero kernel bytes): channel claim/release/owner-query control sub-ops, role enforcement on post/pick, cooperative mailbox 0/1 convention, C wrappers and `tests/py65/ipc_coop.py`. What remains below is the **kernel-side automatic cleanup**, a library-resident semaphore with a death story, and true sleep/wake receive.
 
-**Want.** Two things the primitive does not have: a mutex inside the library, and a way for
-a pair to *own* a channel.
+**Effort:** Low for the wiring (done), Medium/High for automatic death cleanup (the design is the blocker, not the bytes)
 
 **What already ships** ([lib-ipc.md](lib-ipc.md), calls 33/34):
 
@@ -105,52 +103,69 @@ a pair to *own* a channel.
 - **Block channels**, four of them (`X` = `$80`-`$83`): 64 frames of 256 bytes in REU bank
   250 (`REU_IPC_BASE`, `$FA0000`), one DMA per message. The length lives in the library's
   `ipcBlkLen` array, not in a frame header, and a zero-length post is rejected.
-- **Kernel semaphores**: four (`MAX_SEMAPHORES`), `semCount` at `$E120` and `semOwner` at
-  `$E124`, with the death release in `sysExit`'s `seClean` and `sysKill`'s `skDeadSem` scan.
-- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> wide with <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> free.
+- **Cooperative ownership** (`ipc.lib`, no kernel bytes): `kIpcPost` control sub-ops
+  `X = $E0+code` claim, `$E8+code` release, `$F0+code` owner query (codes 0-3 byte, 4-7
+  block; roles producer/consumer/both). A recorded producer/consumer is enforced on
+  post/pick; unclaimed channels keep the old open behaviour. Cleanup is explicit:
+  normal exits release their roles, and a partner may force-release (`role 2`) after a
+  peer is gone.
+- **Mailbox convention**: mailbox 0/1 use block channel pairs (0,1)/(2,3), client/server
+  claims, and a 2-byte opcode/sequence header; `lib-ipc.md` documents the protocol.
+- **C support**: `ipc_claim`, `ipc_release`, `ipc_owner` in `<gos.h>` wrap the control
+  sub-ops; `IPC_CH_BYTE`/`IPC_CH_BLOCK`, role constants and helper macros are in
+  `<gordonos_extra.h>`; `cipc` exercises claim/owner/release.
+- **Kernel semaphores** (unchanged): four (`MAX_SEMAPHORES`), `semCount` at `$E120` and
+  `semOwner` at `$E124`, with the death release in `sysExit`'s `seClean` and `sysKill`'s
+  `skDeadSem` scan. Mutexes between tasks still use syscalls 10/11, indices 1-3.
+- `ipc.lib` owns `LIB_CALL` entries 33 and 34; `LIB_CALLS` is <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> wide with <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> free. The cooperative layer added no call index and no kernel byte.
 
-**What is missing.**
+**What is missing (all kernel-side).**
 
-1. **A semaphore in the library.** The kernel's four cover a mutex between two tasks, but a
-   semaphore living in `ipc.lib` would remove the last kernel dependency — and it needs a
-   death story the kernel's scan cannot provide, because that scan only knows its own tables.
-2. **Allocation and ownership.** Four channels of each kind are fixed and anonymous: a pair
-   cannot claim one, and the kernel cannot tell when an owner dies — so a consumer waiting
-   on a dead producer waits for good. Add task-side ownership and cleanup conventions for
-   a pair that claims a channel, including what happens when the producer or consumer dies.
-3. **A mailbox/message-service convention.** Define a small mailbox/message-service task
-   or protocol around the four byte and four block channels with request/reply conventions
-   and documented channel ownership.
-4. **Examples and tests.** Add mutex/event producer-consumer examples and tests using the
-   existing blocking post and wait-pick paths, including killed consumer/owner cleanup and
-   channel full/empty paths. Leave a library-resident semaphore or scheduler-visible
-   `SYS_RECV` as a separate decision because it needs kernel bytes.
+1. **Automatic cleanup on task death.** A killed/crashed owner leaves its library-owned
+   claims and semaphore counts in place until another task runs the cooperative recovery
+   path. The kernel only scans its own `semCount`/`semOwner` pool, and there is no death
+   callback into a library. The cheapest generic design is a death hook/registry: one global
+   callback pointer (2 B) or per-task pointers (2 B × `MAX_TASKS` = 40 B), a registration
+   entry (~15-25 B), and a shared call from `sysExit`/`sysKill` (~25-35 B) — roughly
+   **50-70 B** (global) or **85-110 B** (per-task) of kernel code/data, plus library-side
+   cleanup code in its own pool pages. Even that does not fit one free run today
+   (<!-- BEGIN GENERATED:kernel.largest_size -->8<!-- END GENERATED:kernel.largest_size --> B largest pocket), so it needs a relocation/ABI move.
+2. **A semaphore in the library.** Kernel semaphores 1-3 cover a mutex with owner death
+   release, but a library-owned semaphore cannot be reclaimed by the kernel's death scan.
+   Automatic cleanup for one needs item 1 or kernel-owned semaphores (expanding
+   `MAX_SEMAPHORES` touches pinned `$E120`/`$E124` and still only reclaims exhausted mutexes,
+   not partial counting holds).
+3. **True blocking receive (`SYS_RECV`).** The waiting pick is still a yield loop; a
+   sleep/wake wait list needs ~130 B of handler plus a 2 B table and a death sweep of the
+   waiters (~150-200 B total with cleanup support), plus relocation.
+4. **Remaining examples/tests.** Add a mutex/event producer-consumer example, a killed
+   consumer/owner cleanup scenario under VICE, and wire real consumers (`grview`,
+   `musedit`) over block channels to prove the frame API before §3 leans on it.
 
-**What it buys.** Channels a pair can claim and the kernel can clean up when an owner dies,
-which is what §3 needs to build on. Acceptance: examples and tests show no lost wakeups or
-leaked semaphore counts, channel ownership conventions are documented, pool usage stays
-inside budget and library call-index capacity remains within 84.
+**What it buys.** Cooperative ownership already gives a pair claimable channels,
+enforced roles and a documented mailbox protocol with zero kernel bytes. Automatic cleanup
+would make a killed task release its claims/semaphores without a partner's force-release;
+it is the enabler §3 streams needs.
 
 **Caveats.**
 
-- The **death release is narrower than it looks**: it reclaims an *exhausted mutex* held by a
-  dying task, not a partially consumed count. A library semaphore that copies that rule
-  inherits the same hole, and a pair cannot repair it without the kernel.
+- The **kernel death release is narrow**: it reclaims an *exhausted mutex* held by a dying
+  task, not a partially consumed counting-semaphore slot.
 - The waiting pick is a **yield loop**: a waiting consumer takes a turn of CPU each
-  scheduling round. A consumer that is not scheduled until a post would need a `SYS_RECV`
-  with a wait list, and that needs a **death sweep of the list** — the same "a missing
-  parent is not proof of safety" problem `childGate` already solves for thread children.
-- `LIB_CALLS` has <!-- BEGIN GENERATED:lib.calls_free -->11<!-- END GENERATED:lib.calls_free --> free indices, so a library semaphore can have its own call entry rather
-  than hide behind a *dispatching* one (the `kFpCall` shape): one row per table, nothing moves.
-- Only `ipctest` uses block channels. Two consumers worth wiring before any design change —
-  `grview` taking a picture straight from the task that made it, and `musedit`'s player
-  taking its tune over a channel instead of paging its `.wrk` file — are task-side changes
-  and would prove the frame API before §3 leans on it.
+  scheduling round; a dead producer leaves it waiting for good (kill it or use the
+  non-blocking pick).
+- Cooperative claims are not a lock: they record and enforce roles, but a wrong-role or
+  unclaimed poster is still a protocol violation; two tasks using the same unclaimed
+  channel can still corrupt its ring.
+- Only `ipctest` and `cipc` use IPC today. Two consumers worth wiring before any design
+  change — `grview` taking a picture straight from the task that made it, and `musedit`'s
+  player taking its tune over a channel instead of paging its `.wrk` file — are task-side
+  changes and would prove the frame API before §3 leans on it.
 
-**Room today.** A library semaphore and channel ownership live in `ipc.lib`'s own pool
-pages (zero kernel bytes) apart from the death hook; a `SYS_RECV` is 2 B of table on slot 8
-or 9 plus ~130 B of handler, which does not fit one run today (312 B in total, <!-- BEGIN GENERATED:kernel.largest_size -->8<!-- END GENERATED:kernel.largest_size --> B in the
-largest) and would need a relocation to place.
+**Room today.** `ipc.lib` is **6 pool pages** (1,433 B code, 58 fixups); its ownership
+tables live in the library's own pool pages (zero kernel bytes). A minimal death hook
+(50-110 B) or `SYS_RECV` (~150-200 B) does not fit the current 83 B across 29 pockets
+(largest <!-- BEGIN GENERATED:kernel.largest_size -->8<!-- END GENERATED:kernel.largest_size --> B) and needs a kernel relocation/ABI move.
 
 ---
 

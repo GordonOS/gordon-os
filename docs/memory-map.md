@@ -728,7 +728,7 @@ while alive â€” the eager ones its `libMask` names plus the lazy ones it loads â
 | `fp.lib` | 1,989 B | 8 | 59 B |
 | `string.lib` | 1,189 B | 5 | 91 B |
 | `sid.lib` | 4,350 B | 17 | 2 B |
-| `ipc.lib` | 1,132 B | 5 | 148 B |
+| `ipc.lib` | 1,433 B | 6 | 103 B |
 | `sprite.lib` | 230 B | 1 | 26 B |
 | `mouse.lib` | 251 B | 1 | 5 B |
 | `fsread.lib` | 436 B | 2 | 76 B |

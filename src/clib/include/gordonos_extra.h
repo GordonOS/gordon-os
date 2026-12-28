@@ -88,6 +88,24 @@ extern unsigned char gos_err;
 #define IPC_WAIT          0x40
 #define IPC_BLOCK         0x80
 
+/* Cooperative channel ownership control sub-ops on kIpcPost (X = base + code).
+ * Codes 0..3 are byte channels 0..3; codes 4..7 are block channels 0..3. */
+#define IPC_CH_COUNT       8
+#define IPC_CH_BYTE(c)     ((unsigned char)(c))
+#define IPC_CH_BLOCK(c)    ((unsigned char)(4 + (c)))
+#define IPC_CTL_CLAIM      0xE0   /* + code; value = role; C=0 ok, C=1 refused */
+#define IPC_CTL_RELEASE    0xE8   /* + code; value = role; C=0 ok, C=1 refused */
+#define IPC_CTL_OWNER      0xF0   /* + code; src = 2-byte out; C=0 */
+#define IPC_ROLE_PRODUCER  0
+#define IPC_ROLE_CONSUMER  1
+#define IPC_ROLE_ALL       2      /* release both roles (cooperative recovery) */
+#define IPC_CLAIM_CH(code, role) \
+    kIpcPost((unsigned char)(IPC_CTL_CLAIM + (code)), (unsigned char)(role), 0)
+#define IPC_RELEASE_CH(code, role) \
+    kIpcPost((unsigned char)(IPC_CTL_RELEASE + (code)), (unsigned char)(role), 0)
+#define IPC_OWNER_CH(code, out) \
+    kIpcPost((unsigned char)(IPC_CTL_OWNER + (code)), 0, (out))
+
 /* --- joystick ---------------------------------------------------------- */
 
 #define JOY_READ          0
