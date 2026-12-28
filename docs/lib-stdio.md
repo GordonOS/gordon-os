@@ -1,19 +1,20 @@
 # `stdio.lib` — the shared C runtime
 
-The C runtime's output, heap and charset entries as a **lazy shared library**. It is
+The C runtime's output, charset and legacy page-heap entries as a **lazy shared library**. It is
 lib id 14 (`LIB_STDIO`, `libMask` bit 14 `$4000`) with <!-- BEGIN GENERATED:stdio.entries_word -->eight<!-- END GENERATED:stdio.entries_word --> C-ABI entries, reached
 through `jsr libLazy` stubs in the free tail of `init`: `kCrtPrintf` at `$0A76` (call
 index 56), `kCrtPuts` at `$0A79` (57), `kCrtMalloc` at `$0A7C` (58), `kCrtFree` at
 `$0A7F` (59), `kCrtToScreen` at `$0A8C` (60), `kCrtToAscii` at `$0A8F` (61), `kCrtSys`
 at `$0A92` (62) and `kCrtScrCommon` at `$0A95` (63). Their C names (`printf`, `puts`,
-`malloc`, `free`, `gos_to_screen`, `gos_to_ascii`, `gos_sys` and the internal
-`_gos_scr_common`) bind to these entries through the generated `libc.s` absolute aliases;
-the task's header `libMask` takes `LIB_STDIO` from the linker map's imports.
+`gos_to_screen`, `gos_to_ascii`, `gos_sys` and the internal `_gos_scr_common`) bind to
+these entries through the generated `libc.s` absolute aliases; the task's header
+`libMask` takes `LIB_STDIO` from the linker map's imports. `kCrtMalloc`/`kCrtFree` are
+not C-bound: C `malloc`/`free` use the task-local slab suballocator in `src/clib/heap.s`.
 
 | | |
 |---|---|
 | Library | `stdio.lib` — lib id 14 (`LIB_STDIO`), `libMask` bit 14 (`$4000`), lazy |
-| Source | `src/clib/printf.s`, `src/clib/puts.s`, `src/clib/heap.s`, `src/clib/charset.s`, `src/clib/gossys.s` and `src/clib/conv_common.s` |
+| Source | `src/clib/printf.s`, `src/clib/puts.s`, `src/clib/stdio_heap.s`, `src/clib/charset.s`, `src/clib/gossys.s` and `src/clib/conv_common.s` |
 | Size | <!-- BEGIN GENERATED:stdio.size_line -->1,530 bytes of code — 6 pool pages, 118 fixups<!-- END GENERATED:stdio.size_line --> |
 | Entries | `kCrtPrintf` `$0A76`, `kCrtPuts` `$0A79`, `kCrtMalloc` `$0A7C`, `kCrtFree` `$0A7F`, `kCrtToScreen` `$0A8C`, `kCrtToAscii` `$0A8F`, `kCrtSys` `$0A92`, `kCrtScrCommon` `$0A95` |
 | State | the fixed `CRT_ZP` block (`zeropage.s` and `fmtvars.s`), shared at fixed addresses with the calling task's own zero page |
@@ -21,8 +22,9 @@ the task's header `libMask` takes `LIB_STDIO` from the linker map's imports.
 `tools/cc-build.py` builds the library as `stdio.bin` (lib 14, `stdio.lib`) together
 with the other binaries from the manifest's `kind: "lib"`, `lang: "c"` entry. Its code
 makes no library-to-library calls: `printf` and `puts` call the resident `kPrintChar`
-and `kNewline`; `malloc` and `free` call the resident `kMalloc` and `kFree`; and the
-charset converters are part of the library itself.
+and `kNewline`; `kCrtMalloc` and `kCrtFree` are page-granular wrappers over the resident
+`kMalloc` and `kFree` (retained shared entries, not the C `malloc`/`free` binding); and
+the charset converters are part of the library itself.
 
 ## `kCrtPrintf` — `$0A76`
 
@@ -40,13 +42,16 @@ The `puts` entry: print a NUL-terminated ASCII string and a trailing newline thr
 
 ## `kCrtMalloc` — `$0A7C`
 
-The `malloc` entry: round the requested size up to whole pool pages, refuse zero or more
-than 64 pages, allocate with the resident `kMalloc` and return the block or `NULL`.
+Legacy page-granular shared entry: round the requested size up to whole pool pages,
+refuse zero or more than 64 pages, allocate with the resident `kMalloc` and return the
+block or `NULL`. C tasks' `malloc` uses the task-local slab suballocator in `heap.s`
+instead.
 
 ## `kCrtFree` — `$0A7F`
 
-The `free` entry: ignore `NULL`, otherwise release the pointer through the resident
-`kFree`.
+Legacy page-granular shared entry: ignore `NULL`, otherwise release the pointer through
+the resident `kFree`. C tasks' `free` returns slab blocks to the task free list in
+`heap.s` and calls `kFree` only for page-granular allocations.
 
 ## `kCrtToScreen` — `$0A8C`
 

@@ -76,7 +76,7 @@
       },
       "hello": {
         "calls": 7,
-        "cycles": 111825
+        "cycles": 111887
       },
       "hex": {
         "calls": 7,
@@ -347,13 +347,13 @@
         "zp_len": 80
       },
       "hello": {
-        "binary_bytes": 1427,
-        "code_bytes": 1033,
-        "code_pages": 5,
-        "fixups": 68,
+        "binary_bytes": 1943,
+        "code_bytes": 1479,
+        "code_pages": 6,
+        "fixups": 103,
         "kind": "com",
         "libmask": 18432,
-        "live_pages": 12,
+        "live_pages": 13,
         "zp_base": 2,
         "zp_len": 80
       },
@@ -425,10 +425,10 @@
       }
     },
     "c_totals": {
-      "binary_bytes": 102804,
-      "code_bytes": 82808,
-      "fixup_bytes": 12514,
-      "fixups": 6257,
+      "binary_bytes": 103320,
+      "code_bytes": 83254,
+      "fixup_bytes": 12584,
+      "fixups": 6292,
       "header_bytes": 7424,
       "library_count": 16,
       "task_count": 29

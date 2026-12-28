@@ -12,7 +12,7 @@
 **Scope: library calls only, not the resident kernel.** GordonOS's 15
 lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
 `gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult`,
-`overlay`; plus `stdio.lib` built from `src/clib/printf.s`, `puts.s`, `heap.s`, `charset.s`, `gossys.s` and `conv_common.s`) expose their calls through the **same**
+`overlay`; plus `stdio.lib` built from `src/clib/printf.s`, `puts.s`, `stdio_heap.s`, `charset.s`, `gossys.s` and `conv_common.s`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
@@ -64,8 +64,9 @@ not a per-call trampoline.
 No assembly-task library-call aliases exist (checked the same `.const <name> =
 k[A-Z]...` sweep as the kernel doc — the two aliases it found, `syscall` and
 `csrBoth`, are both resident-kernel names, not library ones). The C binding
-table `src/clib/libc.spec` separately maps the C names `_printf`, `_puts`,
-`_malloc` and `_free` to the four `stdio.lib` entries for C tasks.
+table `src/clib/libc.spec` separately maps the C names `_printf` and `_puts` to their
+`stdio.lib` entries for C tasks; C `malloc`/`free` are task-local runtime members
+(`src/clib/heap.s`) and are not `kCrtMalloc`/`kCrtFree` call sites.
 
 ## Summary
 
@@ -949,8 +950,8 @@ No current call sites.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kCrtFree`](#kcrtfree) | `$0A7F` | 0 | 0 | Shared C runtime `free`: release a non-NULL block through the resident `kFree`. |
-| [`kCrtMalloc`](#kcrtmalloc) | `$0A7C` | 0 | 0 | Shared C runtime `malloc`: page-round the request and allocate through the resident `kMalloc`. |
+| [`kCrtFree`](#kcrtfree) | `$0A7F` | 0 | 0 | Shared page-granular `kCrtFree` entry: release a non-NULL block through the resident `kFree` (C `free` is task-local). |
+| [`kCrtMalloc`](#kcrtmalloc) | `$0A7C` | 0 | 0 | Shared page-granular `kCrtMalloc` entry: page-round the request and allocate through the resident `kMalloc` (C `malloc` is task-local). |
 | [`kCrtPrintf`](#kcrtprintf) | `$0A76` | 0 | 0 | Shared C runtime `printf` formatter, over the resident `kPrintChar`/`kNewline` and the shared `kCrtToScreen` converter, with the fixed `CRT_ZP` state. |
 | [`kCrtPuts`](#kcrtputs) | `$0A79` | 0 | 0 | Shared C runtime `puts`, printing an ASCII string and newline through the resident `kPrintChar`/`kNewline` and the shared `kCrtToScreen` converter. |
 | [`kCrtScrCommon`](#kcrtscrcommon) | `$0A95` | 0 | 0 | Shared C runtime screen-code name converter behind `_gos_scr1`/`_gos_scr2`. |
@@ -960,13 +961,13 @@ No current call sites.
 
 ### kCrtFree
 
-`$0A7F` — Shared C runtime `free`: release a non-NULL block through the resident `kFree`.
+`$0A7F` — Shared page-granular `kCrtFree` entry: release a non-NULL block through the resident `kFree` (C `free` is task-local).
 
 No call sites in the current source tree.
 
 ### kCrtMalloc
 
-`$0A7C` — Shared C runtime `malloc`: page-round the request and allocate through the resident `kMalloc`.
+`$0A7C` — Shared page-granular `kCrtMalloc` entry: page-round the request and allocate through the resident `kMalloc` (C `malloc` is task-local).
 
 No call sites in the current source tree.
 

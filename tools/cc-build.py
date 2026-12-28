@@ -148,7 +148,7 @@ CC65_TARGET = "gos"
 CC65_TARGET_LIB = "gos.lib"
 
 CLIB_SRCS = ["crt0.s", "zeropage.s", "args.s", "start.s", "gosdata.s", "errno.c", "write.s",
-             "read.s", "waitkey.s", "fsres.s", "fmtvars.s",
+             "read.s", "waitkey.s", "fsres.s", "fmtvars.s", "heapvars.s", "heap.s",
              "libc.s", "sprintf.s", "atoi.s", "gos.s", "thread.s", "sem.s", "math.c",
              "fp_ftoa.c",
              "file_dispatch.c", "file_state.c", "file_util.c", "file_open.c",
@@ -1702,13 +1702,15 @@ def selftest():
     libc_aliases = parse_libc_bindings()
     check("the libc binding table maps the shared runtime entries",
           libc_aliases == {"_printf": "kCrtPrintf", "_puts": "kCrtPuts",
-                           "_malloc": "kCrtMalloc", "_free": "kCrtFree",
                            "_gos_to_screen": "kCrtToScreen",
                            "_gos_to_ascii": "kCrtToAscii",
                            "_gos_sys": "kCrtSys",
                            "_gos_scr_common": "kCrtScrCommon"},
           repr(libc_aliases))
-    for sym in ("_printf", "_puts", "_malloc", "_free",
+    check("malloc/free are task-local runtime members, not libc aliases",
+          "_malloc" not in libc_aliases and "_free" not in libc_aliases,
+          repr(libc_aliases))
+    for sym in ("_printf", "_puts",
                 "_gos_to_screen", "_gos_to_ascii", "_gos_sys", "_gos_scr_common"):
         synth_map = ("Imports list:\n-------------\n"
                      "%s (libc_s.o):\n"
