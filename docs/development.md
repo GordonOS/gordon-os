@@ -397,7 +397,7 @@ Each of these is the one place a fact is written down; everything else reads it.
 |---|---|---|
 | `tools/tasks.json` | the task and library list: `name`, `source`, `origin`, `out`, `fsName`, `kind`, `note` (and `lang: "c"` for a C task) | `gen-task-asm.ps1` (both generated files), `cc-build.py` (C tasks) and `build-reu.ps1` (what to seed) |
 | `src/clib/gos.spec` | the C binding table: one row per kernel entry and syscall with its shape and prototype | `tools/gen-clib.py` (emits `gos.s`, `libc.s` and `include/gordonos.h`) and the `-Check` gate |
-| `src/clib/libc.spec` | the C-name binding table for shared runtime entries (`printf`, `puts`, `malloc`, `free`) | `tools/gen-clib.py` (emits `src/clib/libc.s`) and `cc-build.py` (derives `LIB_STDIO` from the linked imports) |
+| `src/clib/libc.spec` | the C-name binding table for shared runtime entries (`printf`, `puts`, `gos_to_screen`, `gos_to_ascii`, `gos_sys`, `_gos_scr_common`; `malloc`/`free` are task-local in `heap.s`) | `tools/gen-clib.py` (emits `src/clib/libc.s`) and `cc-build.py` (derives `LIB_STDIO` from the linked imports) |
 | `project-config.json` | which files the kernel build is made of | VS64 → `build/build.ninja` |
 | `src/kernel/pool.inc` | the pool geometry — `POOL_BASE`, `POOL_END`, `POOL_PAGE_SIZE` and everything derived from it, plus the `poolAsl`/`poolLsr` macros | the kernel build *and* the task build — both import it |
 | `src/kernel/task-header.inc` | the task/library header ABI: magic, version, flags, `libMask` bits, the `HDR_*` offsets | the kernel, the task build, `check-task-headers.py` (it parses the constants), `check-header-offsets.ps1`, `check-lib-ids.ps1` |
@@ -1134,7 +1134,7 @@ gordon-os/
 │   ├── corpus/            Tokenized BASIC programs (*.bas, seeded — regenerate with tools/gen-corpus.py)
 │   ├── c/                 C task sources (*.c, host-only: compiled by tools/cc-build.py, never seeded)
 │   ├── clib/              The C runtime and bindings: crt0.s, zeropage.s, args.s,
-│   │                      write.s, read.s, waitkey.s, fsres.s, charset.s, conv.s, conv_common.s, heap.s,
+│   │                      write.s, read.s, waitkey.s, fsres.s, charset.s, conv.s, conv_common.s, heap.s, heapvars.s, stdio_heap.s,
 │   │                      fmtvars.s, printf.s, sprintf.s, puts.s, atoi.s, fp.s, fpstr.s,
 │   │                      start.s, gosdata.s, gossys.s, errno.c,
 │   │                      gos.spec and libc.spec (the binding tables), generated gos.s

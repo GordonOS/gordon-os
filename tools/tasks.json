@@ -1028,7 +1028,7 @@
       "extraSources": [
         "src/clib/charset.s",
         "src/clib/puts.s",
-        "src/clib/heap.s",
+        "src/clib/stdio_heap.s",
         "src/clib/gossys.s",
         "src/clib/conv_common.s"
       ],
