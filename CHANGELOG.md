@@ -9,9 +9,40 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the thirty-fourth preview.
+Latest release: `v1.2pr` — the thirty-fifth preview.
 
 ---
+
+## v1.2pr — 2026-12-28 (preview release 35)
+
+C `malloc`/`free` now suballocate small blocks from 256-byte `kMalloc` slabs
+instead of consuming a whole page per call. `ver` still prints `v1.2pr`,
+`TASK_ABI` is **10**, kernel free space is **83 B across 29 pockets**,
+`stdio.lib` is unchanged at **1,530 B / 6 pool pages / 118 fixups**, and the
+29 C task binaries total **103,320 B** (83,254 code, 6,292 fixups; 335 code
+pages). Only `hello` changed among the shipped C tasks (`hello` now links the
+task-local allocator: **1,943 B / 6 code pages / 103 fixups / 13 live pages**);
+all other 28 C tasks are unchanged.
+
+- **Slab suballocator**: requests of 1–253 bytes come from 254-byte block areas
+  in 256-byte pages obtained from `kMalloc` one page at a time. A per-task
+  first-fit free list reuses freed blocks and split remainders (minimum block 3
+  bytes); `kMalloc(1)` is called only when no free block fits. Larger requests
+  (254–65535 bytes) keep the page-granular `kMalloc`/`kFree` path (max 64
+  pages).
+- **Task-local runtime**: `src/clib/heap.s` is split into
+  `rt_heap_malloc.o`/`rt_heap_free.o` in `clib.lib` and linked only when
+  called, with 4 B task BSS in `heapvars.s`. Tasks that never call
+  `malloc`/`free` carry none of it. The shared `stdio.lib` `kCrtMalloc`/
+  `kCrtFree` entries remain unchanged as page-granular wrappers and are no
+  longer C-bound (`src/clib/libc.spec` dropped `_malloc`/`_free`).
+- **Tests**: added `tests/py65/c_malloc.py` and `c_malloc_probe.c` covering
+  slab packing (10/20/50/150-byte allocations share one page), tiny
+  `malloc(1)` free-list safety, reuse at the same address without `kMalloc`,
+  250/253-byte slab requests, 254/600-byte page fallback, data integrity and
+  kFree call boundaries.
+- **Docs and baselines**: updated C docs/reference, stdio/library docs, test
+  docs, generated facts, hardening size baseline and codegen cycle baseline.
 
 ## v1.2pr — 2026-12-27 (preview release 34)
 
