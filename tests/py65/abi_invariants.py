@@ -122,17 +122,22 @@ for row in tables.call_rows:
 check("every libJump row names a real kernel entry and a known library", rows_ok)
 stdio = by_name["stdio"]
 stdio_rows = [r.entry for r in call_rows_by_lib["LIB_STDIO"]]
-expected_row_names = [bindings[e] for e in stdio["entries"]]
-check("stdio manifest entries map through libc.spec to the kernel row order",
-      expected_row_names == stdio_rows,
-      "manifest=%r rows=%r" % (expected_row_names, stdio_rows))
+bound_entries = [e for e in stdio["entries"] if e in bindings]
+expected_bound_rows = [bindings[e] for e in bound_entries]
+check("bound stdio manifest entries follow the kernel row order",
+      [r for r in stdio_rows if r in bindings.values()] == expected_bound_rows,
+      "manifest=%r rows=%r" % (expected_bound_rows, stdio_rows))
+check("stdio manifest keeps the two task-local malloc/free entries unbound",
+      {e for e in stdio["entries"] if e not in bindings} == {"_malloc", "_free"},
+      repr(sorted(set(stdio["entries"]) - set(bindings))))
 check("every libc.spec binding targets a kernel entry in the stdio row set",
       all(target in jumps and target in stdio_rows
           for target in bindings.values()), repr(bindings))
-check("every C stdio entry is bound and every binding is a stdio entry",
-      len(bindings) == len(stdio["entries"]) == len(stdio_rows) and
-      set(expected_row_names) == set(bindings.values()),
-      "%d bindings" % len(bindings))
+check("every libc.spec binding is a stdio manifest entry", 
+      len(bindings) == 6 and set(bindings) <= set(stdio["entries"]) and
+      len(stdio["entries"]) == len(stdio_rows),
+      "%d bindings, %d manifest entries, %d rows"
+      % (len(bindings), len(stdio["entries"]), len(stdio_rows)))
 
 # --- every C task: header/derived libMask; code references match the mask --------
 addr_lib = {}
