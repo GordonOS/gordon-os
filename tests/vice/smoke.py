@@ -90,15 +90,27 @@ def settle(sess, quiet=0.8, timeout=60.0):
 
 
 def step(sess, tag, cmd=None, keys=None, n=10, pause=2.0, quiet=0.8,
-         timeout=60.0, top=False):
-    """Type a command (or a key sequence), let the screen settle, snap it."""
+         timeout=60.0, top=False, expect=None):
+    """Type a command (or a key sequence), let the screen settle, snap it.
+
+    With `expect`, wait up to `timeout` for that text to reach the screen
+    instead of relying on a fixed pause; a large task (Prolog) can take longer
+    to load on a busy emulator, and the old shell screen is already "settled".
+    """
     if cmd is not None:
         sess.keys(list(cmd))
         time.sleep(0.25)
         sess.keys([RETURN])
     if keys is not None:
         sess.keys(keys)
-    time.sleep(pause)
+    if expect is None:
+        time.sleep(pause)
+    else:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if expect in "\n".join(masked_rows(sess)):
+                break
+            time.sleep(0.25)
     if not settle(sess, quiet, timeout):
         raise SystemExit("smoke: the screen never settled after %r" % (tag,))
     snap(sess, tag, n, top)
@@ -187,8 +199,10 @@ def run_session(sess):
     # pages, ten overlays behind one window), its own screen, the banner and the
     # `?-` prompt, one query answered, and `halt.` back to the shell. It makes
     # prolog.db in the REU on this first run, which is why it goes last.
-    step(sess, "run prolog", cmd="run prolog", n=3, pause=12.0, timeout=180.0, top=True)
-    step(sess, "prolog: a query", cmd="X is 2 + 3 * 4.", n=3, pause=4.0, top=True)
+    step(sess, "run prolog", cmd="run prolog", n=3, timeout=180.0, top=True,
+         expect="GordonProlog")
+    step(sess, "prolog: a query", cmd="X is 2 + 3 * 4.", n=3, timeout=90.0,
+         top=True, expect="X = 14.")
     step(sess, "prolog: halt", cmd="halt.", n=6, pause=8.0, timeout=90.0)
 
 
