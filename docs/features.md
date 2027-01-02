@@ -80,7 +80,7 @@ supply the characters the C64 never had: `_`, `\`, `{`, `}` and `@`.
 ordinary cc65 C and compiled on the host into the same relocatable binary as any assembly
 task — every kernel entry, every library call row and every syscall is bound in C, the
 runtime converts ASCII to the screen's character set at the I/O edge, and a printing
-`hello` is 11 code pages with a hand-written 6502 `printf`. Native C `float`/`double`
+`hello` is 6 code pages with a hand-written 6502 `printf`. Native C `float`/`double`
 (4-byte `fp.lib` values, `<math.h>`, and task-local opt-in `%f` via `"float-printf"`)
 are available too. It supports every library and kernel call GordonOS offers. <!-- BEGIN GENERATED:c.task_count_title -->29<!-- END GENERATED:c.task_count_title --> C tasks ship, one per library
 plus the `cthread` thread demo and the `csprdm1`/`csprdm2` pair of `sprdemo` clones; the guide is [c.md](c.md) and the complete language and API reference is
@@ -173,7 +173,7 @@ C64 itself: the toolchain is host-side, like KickAssembler.
 ## 5. Libraries
 
 Shared code loaded on demand and refcounted, so a task declares what it needs and the
-loader does the rest. **Fourteen** ship today; five are eager (loaded at spawn) and the
+loader does the rest. **Sixteen** ship today; five are eager (loaded at spawn) and the
 rest are lazy (loaded by their first call):
 
 | Library | Loading | What it gives you |
@@ -185,7 +185,7 @@ rest are lazy (loaded by their first call):
 | `fp.lib` | eager | the EhBASIC floating-point core, usable on its own — `fpdemo` is the demo |
 | `string.lib` | lazy | `kStrlen`, `kStrcpy`, `kStrcmp`, `kSkipSpaces`, hex helpers, and `kReadString` — the line editor the shell's prompt uses |
 | `sid.lib` | lazy | the SID player (section 9) |
-| `ipc.lib` | lazy | the byte channels (section 2) |
+| `ipc.lib` | lazy | byte and REU block channels, cooperative ownership/mailbox convention and C wrappers (section 2) |
 | `sprite.lib` | eager | the sprite API (section 8) |
 | `mouse.lib` | eager | the Commodore **1351** reader: `MOUSE_READ` (raw x/y, signed deltas, the button lines), `MOUSE_ENABLE`, `MOUSE_DISABLE`, behind one dispatching call entry |
 | `screen.lib` | lazy | `kShareScreen` (every command attaches to the shell's screen through it), `kTakeScreenOwnership`, `kViewScreen`, `kGetScrollRegion`, `kSetCursorColor` |
@@ -193,7 +193,7 @@ rest are lazy (loaded by their first call):
 | `sprmult.lib` | eager | sprite **multiplexing**: up to 16 virtual sprites on the eight hardware slots, by moving the slots down the screen with the raster splits (section 8) |
 | `overlay.lib` | lazy | **task overlays**: code a task keeps in up to ten overlay files of 64 KB, brought one overlay at a time into a window in its image ([lib-overlay.md](lib-overlay.md)); GordonProlog runs ten pieces through it |
 | `dir.lib` | lazy | **directory and path helpers**: `kDirResolve`, `kDirMkdir`, `kDirRmdir`, `kDirGetCwd`, `kDirSetCwd`, `kDirSplit`, `kDirOpenPath`, `kDirCreatePath`, `kDirRenamePath`, and the per-task current-directory slot ([lib-dir.md](lib-dir.md)) |
-| `stdio.lib` | lazy | **the shared C runtime**: `printf`, `puts`, `malloc`/`free`, the charset converters and the syscall/name helpers in one <!-- BEGIN GENERATED:stdio.code_bytes -->1,530<!-- END GENERATED:stdio.code_bytes -->-byte library for every C task ([lib-stdio.md](lib-stdio.md)) |
+| `stdio.lib` | lazy | **the shared C runtime**: `printf`, `puts`, charset converters, syscall/name helpers and the legacy page-granular `kCrtMalloc`/`kCrtFree` entries in one <!-- BEGIN GENERATED:stdio.code_bytes -->1,530<!-- END GENERATED:stdio.code_bytes -->-byte library; C `malloc`/`free` are task-local (`heap.s`) ([lib-stdio.md](lib-stdio.md)) |
 
 Each is eager or lazy, and a caller never needs to know which: the signature is the
 kernel call's own, so `kStrlen` reads the same however the library came to be there.

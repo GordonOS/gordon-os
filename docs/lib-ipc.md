@@ -276,8 +276,9 @@ which is the same single-owner argument that makes `ipcHead`/`ipcTail` lock-free
 - **1 extra REU bank, already paid for.** Bank 250 sits outside the FS data
   region (`reuFsCapacity` tops out at `$F7FFFF`), so the frames cost the
   filesystem nothing.
-- **2 extra pool pages** (3 → 5): the frame indices, the length array, and the
-  code. That is why the byte rings stay in the pool and the *bulk* path is in
+- **2 extra pool pages** (3 → 5) added by the block half; the cooperative
+  ownership tables add one more, so the library is 6 pages today. The frame
+  indices, the length array, and the code account for the block half. That is why the byte rings stay in the pool and the *bulk* path is in
   REU — a KB-scale byte ring could not be afforded at all (the pool is 115
   pages).
 

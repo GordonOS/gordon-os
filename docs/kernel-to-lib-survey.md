@@ -25,7 +25,7 @@ its library first loads.
 | `fp.lib` | 3 | eager | fpCall (1) |
 | `string.lib` | 4 | lazy | strlen, strcpy, strcmp, skipSpaces, byteToHex, hexDigit, nibbleToHex, readString (8) |
 | `sid.lib` | 5 | lazy | sidPlay, sidHush (2) |
-| `ipc.lib` | 6 | lazy | ipcPost, ipcPick (2) — `X` = one of 4 channels |
+| `ipc.lib` | 6 | lazy | ipcPost, ipcPick (2) — byte/block channels plus cooperative ownership control sub-ops (`X` = 0-3, $80-$83, $E0-$F7) |
 | `sprite.lib` | 7 | eager | spriteSheet, spriteFrame, spritePos, spriteReg (4) — `kSpriteCollide` stays resident (it reads the kernel's collision latch) |
 | `mouse.lib` | 8 | eager | mouseCall (1) |
 | `fsread.lib` | 9 | lazy | open, readAt, dirEntry (3) |
@@ -33,7 +33,8 @@ its library first loads.
 | `screen.lib` | 11 | lazy | shareScreen, takeScreenOwnership, viewScreen, getScrollRegion, setCursorColor (5) |
 | `sprmult.lib` | 12 | eager | vPos, vLook, vHide, vUpdate, vOff (5) — eager because its hook routine is an address the task registers |
 | `overlay.lib` | 13 | lazy | ovInit, ovChange (2) — a task's overlays |
-| `stdio.lib` | 14 | lazy | crtPrintf, crtPuts, crtMalloc, crtFree, crtToScreen, crtToAscii, crtSys, crtScrCommon (8) — the shared C runtime output, heap, charset and helper entries |
+| `stdio.lib` | 14 | lazy | crtPrintf, crtPuts, crtMalloc, crtFree, crtToScreen, crtToAscii, crtSys, crtScrCommon (8) — the shared C runtime output, legacy page-heap, charset and helper entries |
+| `dir.lib` | 15 | lazy | dirResolve, dirMkdir, dirRmdir, dirGetCwd, dirSetCwd, dirSplit, dirOpenPath, dirCreatePath, dirRenamePath (9) — directory/path helpers |
 
 `LIB_CALLS` = <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> is the width of both scan tables (`libJumpLo`/`libJumpHi`), and
 `LIB_CALLS_USED` = <!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used -->: indices <!-- BEGIN GENERATED:lib.calls_used_range -->0-72<!-- END GENERATED:lib.calls_used_range --> are in use and <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so a further lazy entry

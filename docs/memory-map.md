@@ -653,7 +653,7 @@ pocket). `tools/verify-map.ps1` checks this exact set: `-ExpectTotal 312
 > `tools/verify-inventory-docs.ps1` is the companion gate for
 > [`kernel-call-inventory.md`](kernel-call-inventory.md) and
 > [`library-call-inventory.md`](library-call-inventory.md): it checks every
-> address those two quote (table rows and detail sections alike, <!-- BEGIN GENERATED:documented.addresses -->237<!-- END GENERATED:documented.addresses --> of them)
+> address those two quote (table rows and detail sections alike, <!-- BEGIN GENERATED:documented.addresses -->255<!-- END GENERATED:documented.addresses --> of them)
 > against `jumptable.inc`, plus the alias rows
 > (`kFreeBitmap` must resolve to the same address as `kFreeScreen`). Both gates
 > read the whole `.const` list, trailing comments included — an end-of-line

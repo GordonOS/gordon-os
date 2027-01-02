@@ -178,9 +178,9 @@ All current C entries use:
   runtime routines are therefore not linked (see
   [cc65-optimizations.md](cc65-optimizations.md)).
 - Combined, the default options (with `cfp`'s task-local `float-printf` formatter) give
-  29 C task binaries totaling 102,804 B / 82,808 code bytes / 6,257 fixups, 334 code
+  29 C task binaries totaling 103,783 B / 83,651 code bytes / 6,325 fixups, 337 code
   pages (the 29th is `grchess`, the 108-code-page GordonChess port; the other 28 tasks
-  use 226 code pages). CLI switches `--whole-program`, `--gos-stack-opt` and
+  use 229 code pages). CLI switches `--whole-program`, `--gos-stack-opt` and
   `--gos-peephole` force-add an option for experiments; unknown `ccOpt` names fail the
   build.
 - [`src/clib/zeropage.s`](../src/clib/zeropage.s) supplies the fixed ZP layout with a

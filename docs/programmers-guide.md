@@ -3570,15 +3570,7 @@ read it — a game can switch a palette or a screen at a chosen point in its tun
 and it is a **level**, not a queue, so two `FLG`s between two polls collapse into
 the second. See [lib-sid.md](lib-sid.md).
 
-`ipc.lib` (lib 6, bit 6, lazy) is **four byte channels between tasks**, each with
-a 128-byte ring in the library's own shared data — the kernel pays nothing for it:
-no syscall, no kernel buffer, no resident code beyond the two 3-byte entry stubs.
-`X` selects the channel, so one task pair can talk on channel `0` while another
-uses channel `1` with no interaction at all. `kIpcPost` (call 35) takes a byte in
-`A` and **blocks by yielding** (`SYS_SLEEP`, one tick) while that channel's ring
-is full, and that backpressure is why a producer/consumer pair built on it needs
-no semaphore; `kIpcPick` (call 36) is deliberately non-blocking and returns `C=1`
-when that channel is empty. Neither call needs any caller ZP, but both **clobber
+`ipc.lib` (lib 6, bit 6, lazy) is **four byte channels and four block channels between tasks**, each with a 128-byte ring (byte) or 64 REU frames (block) in the library's own shared data — the kernel pays nothing for it: no syscall, no kernel buffer, no resident code beyond the two 3-byte entry stubs. The same entries carry cooperative ownership control sub-ops (`X = $E0..$F7`; C helpers `ipc_claim`/`ipc_release`/`ipc_owner`) that record and enforce producer/consumer roles; see [lib-ipc.md](lib-ipc.md). `X` selects the byte channel `0`-`3` (or block channel `$80`-`$83`), so one task pair can talk on channel `0` while another uses channel `1` with no interaction at all. `kIpcPost` (call 33) takes a byte/length in `A` and **blocks by yielding** (`SYS_SLEEP`, one tick) while that channel's ring is full, and that backpressure is why a producer/consumer pair built on it needs no semaphore; `kIpcPick` (call 34) is deliberately non-blocking and returns `C=1` when that channel is empty (add `$40` to wait for a message). Neither call needs any caller ZP, but both **clobber
 `X` and `kPtr`/`kPtr+1`** — so set `X` at every call, not once.
 
 ### A complete pair
@@ -3934,9 +3926,7 @@ and total pages (`$5300-$c5ff, 115 pages`), then one row per allocation
 length), and the used/free totals at the **bottom**, accumulated from
 the listed rows so the totals always match the listing.
 
-> **No sub-page allocation — not offered and not planned.** A pooled allocation
-> is always a whole number of pages, and the relocatable binary format depends on
-> it: a page-aligned origin keeps the low byte of every in-image address
+> **No sub-page allocation in the kernel pool — not offered and not planned.** A kernel pooled allocation is always a whole number of pages; C `malloc` layers a task-local slab suballocator over whole `kMalloc` pages, but the kernel/loader allocation itself stays page-granular. The relocatable binary format depends on it: a page-aligned origin keeps the low byte of every in-image address
 > constant, so a relocation is a single high-byte delta per fixup. Sub-page
 > blocks would make low bytes move too, forcing 16-bit arithmetic at every fixup
 > site — and they would equally break the page→byte math (`poolAsl`/`poolLsr`),

@@ -582,10 +582,7 @@ note they are owner-tracked: a task that dies holding one has it released.
 [programmers-guide.md](programmers-guide.md) has mutex, throttle and
 producer-consumer examples.
 
-**IPC channels.** `ipc.lib` gives four fixed, anonymous, 128-byte byte rings:
-**single-producer / single-consumer**, no framing, no caller zero page.
-`kIpcPost` blocks while the ring is full; `kIpcPick` never blocks (`C=1` means empty),
-so a consumer polls. `ipctest.com` is the runtime self-test and the best example —
+**IPC channels.** `ipc.lib` gives four fixed, anonymous 128-byte byte rings plus four REU block channels: **single-producer / single-consumer**, no framing, no caller zero page. Cooperative ownership control sub-ops (`X = $E0..$F7`, C wrappers `ipc_claim`/`ipc_release`/`ipc_owner`) record and enforce producer/consumer roles; cleanup is cooperative (explicit release or partner force-release). `kIpcPost` blocks while the ring is full; `kIpcPick` never blocks (`C=1` means empty) unless called with the wait flag. `ipctest.com` is the runtime self-test and the best example —
 including the range guard:
 
 ```asm
@@ -615,10 +612,10 @@ writing-relocatable-tasks §5.
 
 ## 12. Storing data
 
-**Two heaps, both page-granular:**
+**Two kernel heaps, both page-granular (plus the C slab allocator over them):**
 
 - **`kMalloc`/`kFree`** — `A` = page count, returns the block address in `kPtr`
-  (`C=1` = no space). Blocks are yours until you free them or your task ends, they
+  (`C=1` = no space). C `malloc`/`free` suballocate small requests (1-253 bytes) from 256-byte `kMalloc` slabs and use `kMalloc` pages for larger requests, requesting another page only when no free slab block fits. Blocks are yours until you free them or your task ends, they
   survive pool eviction via a per-slot REU shadow, and they are capped per task at
   64 pages (16 KB). Remember that `kMalloc` can *evict* a neighbouring task to make
   room, and that it clobbers `kArg..kArg+7` — hold no kernel state across the call.

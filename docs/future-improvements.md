@@ -62,7 +62,7 @@ holds the pocket-by-pocket survey these figures come from.
 | Syscall table | 14 slots, **8 and 9 inert** | a new call costs 2 B of table plus ~80 B of handler (`sysExit` is the scale) |
 | `LIB_CALLS` | **<!-- BEGIN GENERATED:lib.calls_used -->73<!-- END GENERATED:lib.calls_used --> of <!-- BEGIN GENERATED:lib.calls_capacity -->84<!-- END GENERATED:lib.calls_capacity --> used** | a new call is one entry plus one byte in each table — indices <!-- BEGIN GENERATED:lib.calls_free_range -->73-83<!-- END GENERATED:lib.calls_free_range --> are free, so nothing has to be relocated first |
 | Libraries | **16 shipped of 24** (`MAX_LIBS`) | ids 16-23 are reserved and free for new libraries; call indices are the constraint (11 free) |
-| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **102,804 B** (6,257 fixups; per-routine dead stripping) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
+| C runtime | `stdio.lib` **1,530 B / 6 pages** (6 B headroom); 29 C tasks total **103,783 B** (6,325 fixups; per-routine dead stripping) | keep C runtime size and `stdio.lib` ratcheted; new C demos only exercise a new library/API |
 | Pool | 115 pages: `musedit` **107** (margin 8), `basic` **107** (margin 8), `prolog` **112** (margin 3) | a few KB of task or library *data* is affordable; a KB-scale ring is not |
 | Task code | `basic` 16,237 B (**147 B** before a 65th page), `musedit` 16,343 B (**41 B** before a 65th page) | the pool has pages spare, the two big binaries have none: a feature in either is a page that is not there |
 | REU | banks 248-255 all allocated | the per-slot **4 KB workspace** is the free home for a big per-task buffer, so "where does it live" is no longer a design question |
@@ -313,7 +313,7 @@ filesystems. From inside an image, nothing: `reufs.py` already moves files in an
   disk model.
 - Two filesystems then coexist, and nothing in the tree can copy between them — that bridge
   is a second project, not a detail.
-- the filesystem libraries (`fsread.lib` 413 B + `fswrite.lib` 2 046 B, 10 pool pages
+- the filesystem libraries (`fsread.lib` 436 B + `fswrite.lib` 2,046 B, 10 pool pages
   together) are the model for where a driver *would* live: a lazy library. But a driver that runs with the scheduler stopped is nothing like the existing
   libraries, none of which touch interrupt state.
 
@@ -867,7 +867,7 @@ only in the three scratch bytes it read, so the ellipse now writes the circle's 
 the offset within its page they had (an `.assert` pins it), so no taken branch or table read
 crosses a page it did not. A py65 comparison of all 13 entries, hires and multicolour, on screen
 and in the background (86 cases), draws identical bytes; none is a cycle slower, and the ellipse
-is up to 540 cycles faster. `ipc.lib`, `overlay.lib` and `sid.lib` are unchanged. `string.lib` is 1,189 B and still **5 pages**: its `strcmp` was rewritten for
+is up to 540 cycles faster. O2 left `overlay.lib` and `sid.lib` unchanged; `ipc.lib` has since grown to 1,433 B / 6 pages (see [lib-ipc.md](lib-ipc.md)). `string.lib` is 1,189 B and still **5 pages**: its `strcmp` was rewritten for
 speed (the wildcard walk now costs a third of what it did) and then shaved back, so its page
 is **165 B** away — see *What string.lib would still need* below.
 
@@ -894,7 +894,7 @@ holds them:
 | `gfx.lib` | 6,314 B | **25** | done | `basic` 107, `grpaint` 68, `bchdemo` 58, `hnydemo` 50, `cgfx` 36, `fpdemo` 35, `spirog` 32, `gfxdemo` 27 |
 | `overlay.lib` | 1,048 B | 5 | **24 B** | `prolog` 112 → 111, `musedit` 107 → 106, `covl` 18 → 17, `ovltest` 11 → 10 |
 | `string.lib` | 1,189 B | 5 | **165 B** | `prolog` 112 → 111, `edit` 78 → 77, `shell` 24 → 23, `del` 32 → 31, `dir` 27 → 26, `attrib` 25 → 24, `cstring` 18 → 17, `format` 15 → 14, `fsinfo` 11 → 10, `pool` 10 → 9, `ps` 8 → 7, `crash` 7 → 6 |
-| `ipc.lib` | 1,132 B | 5 | **108 B** | `cipc` 16 → 15, `ipctest` 12 → 11 |
+| `ipc.lib` | 1,433 B | 6 | **153 B** | `cipc` 19 → 18, `ipctest` 13 → 12 |
 | `sid.lib` | 4,350 B | 17 | **254 B** | `musedit` 107 → 106, `bchdemo` 58 → 57, `gortris` 53 → 52, `hnydemo` 50 → 49, `grknoid` 49 → 48, `sidplay` 28 → 27, `csid` 29 → 28, `godzi` 26 → 25 |
 
 `mouse.lib` is done: the per-task record is 3 bytes (flags, x, y), the sample parks the
@@ -1020,7 +1020,7 @@ check it.
 
 **Where we are.** All 29 C tasks build with `-O -Oi -Os -Or --register-space 16`
 and `["whole-program", "gos-stack-opt", "gos-peephole"]`; the measured totals are
-**102,804 B** / 82,808 code / 6,257 fixups / 334 code pages, and `stdio.lib` is
+**103,783 B** / 83,651 code / 6,325 fixups / 337 code pages, and `stdio.lib` is
 1,530 B across 6 pages. The fork provides the differential fuzz harness, CFG-aware
 branch folding and unreachable-block elimination, tail-return cleanup, broader
 constant arithmetic, per-routine `.proc` segments and linker dead stripping, and
@@ -1060,7 +1060,7 @@ drops a code page only when its body crosses a 256 B boundary.
 3. **Runtime and shared-library work (remaining).** The multiply/divide
    helpers have been tuned; still open: move frequently used shims and runtime
    helpers that currently sit in every task's `clib.lib` into shared
-   `stdio.lib` (all C tasks already carry `LIB_STDIO`), profile and tune the
+   `stdio.lib` (the stdio-using C tasks already carry `LIB_STDIO`; self-contained `grchess` does not), profile and tune the
    hand-written `printf`/`puts`/conversion/output paths, replace more generic
    cc65 helpers with GordonOS-specific assembly (string helpers, conversions),
    and batch screen output where kernel call overhead dominates. Text-heavy
@@ -1088,8 +1088,9 @@ drops a code page only when its body crosses a 256 B boundary.
 6. **C runtime/library granularity follow-ups (require ABI/Kernel changes or
    more source splitting).**
    - **`stdio.lib` granularity — now possible with ABI v10.** Lib 14 currently
-     bundles `printf`, `puts`, `malloc`/`free`, charset converters, `gos_sys`
-     and the screen-name helper into a 6-page image; any stdio reference loads
+     bundles `printf`, `puts`, the legacy page-granular `kCrtMalloc`/`kCrtFree`
+     entries, charset converters, `gos_sys` and the screen-name helper into a 6-page
+     image; C `malloc`/`free` are task-local in `heap.s`; any stdio reference loads
      all eight entries. ABI v10 provides ids 16-23 as reserved descriptor slots,
      so splitting can assign a reserved id and regroup existing call rows without
      consuming new call indices. Evaluate: a printf-only shared lib with small
