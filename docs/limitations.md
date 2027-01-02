@@ -23,7 +23,7 @@
 | The `$FF7E` block at the top of RAM | **zero slack** — any growth in the code band collides with it and fails the build |
 | Spare jump-table entries | **none** — `kMouseCall` took the last one (`$E0F6-$E0F8`) |
 
-The space is spent on features, not on waste: **<!-- BEGIN GENERATED:jump.entries -->129<!-- END GENERATED:jump.entries --> jump-table entries**, **<!-- BEGIN GENERATED:documented.addresses -->237<!-- END GENERATED:documented.addresses -->
+The space is spent on features, not on waste: **<!-- BEGIN GENERATED:jump.entries -->129<!-- END GENERATED:jump.entries --> jump-table entries**, **<!-- BEGIN GENERATED:documented.addresses -->255<!-- END GENERATED:documented.addresses -->
 documented call addresses**, <!-- BEGIN GENERATED:lib.count_word -->sixteen<!-- END GENERATED:lib.count_word --> libraries, 14 syscalls, a dynamic loader,
 malloc, a filesystem, per-task screens, sprites and a sprite hand-over, all
 inside a core that is about 2.9 KB of code between `$0801` and `$13D4`.
@@ -459,12 +459,7 @@ well-behaved citizen — the isolation it needs is the isolation it declares.
 - **Blocking calls cannot be interrupted or timed out.** `kReadString` and
   `semWait` block until they complete — there is no timeout and no cancellation
   ([future-improvements.md](future-improvements.md) §2).
-- **IPC is four fixed, anonymous byte channels**, each with a 128-byte ring in the
-  library's own data: **single-producer / single-consumer**, no framing, no
-  allocation and no ownership — two tasks cannot claim a channel for themselves.
-  `kIpcPost` blocks while the ring is full; **`kIpcPick` never blocks on purpose**
-  (a dead producer must not strand a consumer), so a consumer polls, with up to a
-  jiffy of latency per byte.
+- **IPC has four byte channels and four block channels**, fixed in number (a 128-byte ring per byte channel or 64 REU frames per block channel): **single-producer / single-consumer**. Cooperative ownership (`IPC_CTL_CLAIM/RELEASE/OWNER`, C `ipc_claim`/`ipc_release`/`ipc_owner`) records and enforces producer/consumer roles and supports a cooperative mailbox 0/1 convention; cleanup is explicit/cooperative (a killed owner needs a partner's force-release). There is no automatic death cleanup or library-resident semaphore. `kIpcPost` blocks while a ring is full; **`kIpcPick` never blocks on purpose** unless the `$40` wait flag is set (a dead producer must not strand a consumer), so a polling consumer has up to a jiffy of latency per byte; the waiting pick is a yield loop.
 - **No blocking I/O and no device layer.** A task waiting for a device polls or
   sleeps; there is no `BLOCKED` state
   ([future-improvements.md](future-improvements.md) §4).
@@ -519,7 +514,7 @@ and the order they are worth doing in.
 | Missing | Consequence today |
 |---|---|
 | **Signals** (§2) | blocking calls are uncancellable; a parent polls `ps` to learn a child exited |
-| **SEND/RECEIVE IPC** (§1) | no message framing, no blocking receive, no channel ownership — a block frame carries a length, not a protocol |
+| **SEND/RECEIVE IPC** (§1) | cooperative channel ownership, mailbox convention and C wrappers ship; missing automatic death cleanup, a library semaphore, and true blocking receive (waiting pick is a yield loop) |
 | **Stream abstraction** (§3) | no stdin/stdout abstraction, no shell pipelines |
 | **Blocking I/O and device drivers** (§4) | no `BLOCKED` task state; waiting is polling or sleeping |
 | **IEC / disk filesystem** (§5) | the REU filesystem is the only filesystem |
@@ -567,7 +562,7 @@ Performance and Space plan closed without starting that are still open.
 | Library load can fail on a starved pool | keep the libraries you need held (`kLibHold` mask); keep hot paths on resident calls |
 | No memory protection; `BRK` is the one fault caught | follow the declared ZP window; keep `kArg` as scratch; the build's asserts and gates catch layout errors before they reach the machine |
 | 4 semaphores, no signals, blocking calls stick | sleep instead of spinning; semaphores for mutexes; a thread child for a second activity |
-| IPC is 4 fixed 128-byte SPSC rings | bytes in a ring, or DMA a private REU region for bulk |
+| IPC is 4 fixed byte + 4 fixed block channels with cooperative ownership | bytes/frames through the channels, claim roles cooperatively, or DMA a private REU region for bulk |
 | 20 slots, no CPU accounting | the pool is the real ceiling; pace work on `frameCount` |
 | FS flat, 512 entries, 11-char names, 64 KB files | in-place fixed-size I/O; `compact` after deletions; one file per record set |
 | One screen displayed, all-bitmap text | scroll regions, glyphs and `view <id>`; opt in to a char shadow if a task must read its own surface |

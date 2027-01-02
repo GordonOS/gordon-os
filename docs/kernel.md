@@ -504,11 +504,13 @@ A caller that does not set bit 7 is unaffected: up and down remain no-ops there 
 > **Lazy `ipc.lib` (lib 6):** `kIpcPost` (`$FF84`) and `kIpcPick` (`$FF87`) are
 > **lazy `ipc.lib`** calls, living in the same `$FF7E` block as
 > `sid.lib`'s — neither is in the `$E000` table, which is full. The library is
-> **four** independent one-producer / one-consumer byte channels, each with its
+> **four** independent one-producer / one-consumer byte channels (plus four REU
+> block channels and cooperative ownership control sub-ops, see [lib-ipc.md](lib-ipc.md)), each with its
 > own 128-byte ring in the library's **own data** (`X` selects the channel):
 > the kernel pays nothing for IPC at all, because there is no syscall, no kernel
 > buffer and no resident code beyond the two 3-byte stubs, and the rings sit in
-> the pool with the library (it is 1,132 bytes / 31 fixups, so **5 pool pages**).
+> the pool with the library (it is 1,433 bytes / 58 fixups, so **6 pool pages**). The same two
+> entries also carry block channels and cooperative ownership control sub-ops (`X = $E0..$F7`).
 >
 > ⚠️ **One producer and one consumer *per channel*, by contract.** `kIpcPost` is
 > the only writer of that channel's `ipcHead` and `kIpcPick` the only writer of

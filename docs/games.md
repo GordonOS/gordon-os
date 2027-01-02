@@ -87,7 +87,7 @@ Four properties shape every design decision:
 | A scratch buffer | `kMalloc` / `kFree`, or the per-slot 4 KB REU workspace | pages; 4 KB of REU per slot, free | [kernel.md](kernel.md) → *kMalloc*, [memory-map.md](memory-map.md) |
 | Hi scores that survive a reboot | a fixed-size record in the REU filesystem | 1 slot | [lib-filesys.md](lib-filesys.md) |
 | A random number | `kRandom` | ~20 cycles | [kernel.md](kernel.md) → *Math* |
-| Inter-task messages | `ipc.lib` byte and block channels, semaphores | 5 pool pages | [lib-ipc.md](lib-ipc.md) |
+| Inter-task messages | `ipc.lib` byte and block channels, cooperative ownership, semaphores | 6 pool pages | [lib-ipc.md](lib-ipc.md) |
 
 Everything on that list is available to an ordinary relocatable task. Nothing here is
 a "system program only" facility.

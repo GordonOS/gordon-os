@@ -246,8 +246,8 @@ The group combines these independent mechanisms:
     with no body stack-push helpers and an exact prologue frame is rewritten
     to `ldy #N; jsr addysp; jmp target`, returning directly to the caller.
 
-On the current 29-task C corpus the `gos-peephole` build totals **102,804 B**
-binaries / **82,808 B** code / 6,257 fixups / 334 code pages (with per-routine
+On the current 29-task C corpus the `gos-peephole` build totals **103,783 B**
+binaries / **83,651 B** code / 6,325 fixups / 337 code pages (with per-routine
 dead stripping). The fork's `test/gos/check-peephole.py` covers the assembly
 shapes and sim65 runtime results of these passes (26 checks).
 
@@ -306,8 +306,8 @@ per-task option.
   cost shared with console-only input tasks (see the plan record for the
   measured `cgets` delta).
 
-On the current 29-task C corpus, the task binaries total **102,804 B**
-(82,808 code bytes, 6,257 fixups, 334 code pages). Notable current task sizes
+On the current 29-task C corpus, the task binaries total **103,783 B**
+(83,651 code bytes, 6,325 fixups, 337 code pages). Notable current task sizes
 include `sum` 2,156 B / 7 code pages, `hex` 3,991 B / 14 pages, `cfp`
 4,378 B / 14 pages, `grchess` 33,053 B / 108 pages, `grep` 3,613 B / 12
 pages and `wc` 3,030 B / 10 pages. `stdio.lib` is unchanged. Segment ordering

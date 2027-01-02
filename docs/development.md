@@ -1135,6 +1135,8 @@ gordon-os/
 │   ├── c/                 C task sources (*.c, host-only: compiled by tools/cc-build.py, never seeded)
 │   ├── clib/              The C runtime and bindings: crt0.s, zeropage.s, args.s,
 │   │                      write.s, read.s, waitkey.s, fsres.s, charset.s, conv.s, conv_common.s, heap.s, heapvars.s, stdio_heap.s,
+│   │                      file_*.c and gosfile.h (task-local REU-fs stdio hooks; include/gosstdio.h extensions),
+│   │                      ipc_claim.c/ipc_release.c/ipc_owner.c (cooperative IPC C wrappers),
 │   │                      fmtvars.s, printf.s, sprintf.s, puts.s, atoi.s, fp.s, fpstr.s,
 │   │                      start.s, gosdata.s, gossys.s, errno.c,
 │   │                      gos.spec and libc.spec (the binding tables), generated gos.s
@@ -1149,7 +1151,7 @@ gordon-os/
 │   │   ├── fp.inc           fp.lib opcode + scratch definitions
 │   │   ├── string.asm       string/hex library (strlen/strcpy/strcmp exact+wildcard/byteToHex...)
 │   │   ├── sid.asm          Sidplayer library (kSidPlay/kSidHush; imports sidplay.inc)
-│   │   ├── ipc.asm          IPC library (kIpcPost/kIpcPick: byte rings + REU block frames)
+│   │   ├── ipc.asm          IPC library (kIpcPost/kIpcPick: byte rings + REU block frames + cooperative ownership/mailbox)
 │   │   ├── sprite.asm       sprite library -- sheet/frame/pos/reg/collide, per-task state
 │   │   ├── sprmult.asm      sprite multiplexing -- sixteen virtual sprites on eight slots
 │   │   ├── mouse.asm        mouse library (lib 8) -- the Commodore 1351

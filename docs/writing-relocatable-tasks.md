@@ -151,8 +151,9 @@ which it always does.
 constant, which is what makes a fixup one byte and the delta one byte. A
 non-aligned origin would mean low bytes change on relocation too, making every
 such byte a fixup with its own addend and forcing 16-bit arithmetic per fixup.
-It is also why the pool only ever hands out whole pages: `kMalloc`/`kFree` are
-page-granular, and no sub-page allocator is offered or planned (see
+It is also why the kernel pool only ever hands out whole pages: `kMalloc`/`kFree` are
+page-granular, and no sub-page allocator is offered or planned there (C `malloc` layers
+a task-local slab suballocator over whole `kMalloc` pages; see
 [`programmers-guide.md`](programmers-guide.md) → Pools).
 The loader *enforces* alignment: a non-page-aligned origin is refused with
 error 8, `? origin not aligned` (`dynload.inc`: "Origin must be page-aligned

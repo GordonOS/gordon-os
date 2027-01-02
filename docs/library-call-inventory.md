@@ -9,10 +9,10 @@
 
 ## Methodology
 
-**Scope: library calls only, not the resident kernel.** GordonOS's 15
+**Scope: library calls only, not the resident kernel.** GordonOS's 16
 lazily/eagerly-loaded libraries (`src/libs/*.asm`: `time`, `fswrite`, `fsread`,
 `gfx`, `fp`, `string`, `sid`, `ipc`, `sprite`, `mouse`, `joy`, `screen`, `sprmult`,
-`overlay`; plus `stdio.lib` built from `src/clib/printf.s`, `puts.s`, `stdio_heap.s`, `charset.s`, `gossys.s` and `conv_common.s`) expose their calls through the **same**
+`overlay`, `dir`; plus `stdio.lib` built from `src/clib/printf.s`, `puts.s`, `stdio_heap.s`, `charset.s`, `gossys.s` and `conv_common.s`) expose their calls through the **same**
 `$E000+` jump table as the resident kernel — a task can't tell from the call
 site alone whether `jsr kFoo` reaches kernel-resident code or a library. The
 kernel doc's methodology distinguishes them by what the jump-table slot in
@@ -45,7 +45,7 @@ kernel doc's methodology distinguishes them by what the jump-table slot in
   `kCrtToScreen`, `kCrtToAscii`, `kCrtSys`, `kCrtScrCommon`) are `jsr libLazy` stubs
   at `$0A76-$0A81` and `$0A8C-$0A97`, with the library's name string between them.
 
-This gives **64 library call entry points** across the 15 libraries.
+This gives **73 library call entry points** across the 16 libraries.
 
 **Finding call sites.** Same recipe as the kernel doc: for each of those
 names, searched `src/**/*.asm` and `src/**/*.inc` for `jsr <name>` /
@@ -70,15 +70,15 @@ table `src/clib/libc.spec` separately maps the C names `_printf` and `_puts` to 
 
 ## Summary
 
-- 15 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 64 call entry points
+- 16 lazily/eagerly-loaded libraries (`src/libs/*.asm`), 73 call entry points
   total, declared via a task's `libMask` and dispatched through the same
   `$E000+` jump table as the resident kernel calls, except the four entries
   that live in the `$FF7E` pocket
   (`kSidPlay`/`kSidHush`/`kIpcPost`/`kIpcPick`) — the `$E000` table is full —
-  and sprmult.lib's five at `$429C` and overlay.lib's two at `$CCFA`, and stdio.lib's eight at `$0A76-$0A81`/`$0A8C-$0A97`.
-- 47 of them have at least one call site in the current source tree; 17 have
+  and sprmult.lib's five at `$429C`, overlay.lib's two at `$CCFA`, dir.lib's nine at `$1758-$178E`, and stdio.lib's eight at `$0A76-$0A81`/`$0A8C-$0A97`.
+- 56 of them have at least one call site in the current source tree; 17 have
   none.
-- **364 total call sites** found across `src/`.
+- **378 total call sites** found across `src/`.
 
 ## By library
 
@@ -98,6 +98,7 @@ table `src/clib/libc.spec` separately maps the C names `_printf` and `_puts` to 
 | [`screen.lib`](#screenlib) | lib 11, lazy | 5 | 33 |
 | [`sprmult.lib`](#sprmultlib) | lib 12, eager | 5 | 4 |
 | [`overlay.lib`](#overlaylib) | lib 13, lazy | 2 | 3 |
+| [`dir.lib`](#dirlib) | lib 15, lazy | 9 | 14 |
 | [`stdio.lib`](#stdiolib) | lib 14, lazy | 8 | 0 |
 
 ## time.lib
@@ -574,12 +575,12 @@ No call sites in the current source tree.
 
 | Call | Address | Total calls | Files calling it | What it does |
 |---|---|---:|---:|---|
-| [`kIpcPick`](#kipcpick) | `$FF87` | 8 | 1 | Read one byte from an IPC channel's ring (X = channel), non-blocking; C=1 when the channel is empty. |
-| [`kIpcPost`](#kipcpost) | `$FF84` | 7 | 1 | Send one byte to an IPC channel's ring (X = channel 0-3), blocking by yielding while that channel's ring is full. |
+| [`kIpcPick`](#kipcpick) | `$FF87` | 8 | 1 | Read one byte/frame from an IPC channel (X = channel, optionally +$40 to wait); C=1 when empty or refused. |
+| [`kIpcPost`](#kipcpost) | `$FF84` | 7 | 1 | Send a byte or block frame, or run a cooperative ownership control sub-op (claim/release/owner query; X = $E0-$F7). |
 
 ### kIpcPick
 
-`$FF87` — Read one byte from an IPC channel's ring (X = channel), non-blocking; C=1 when the channel is empty.
+`$FF87` — Read one byte/frame from an IPC channel (X = channel, optionally +$40 to wait); C=1 when empty or refused.
 
 **8 calls** across 1 file(s):
 
@@ -589,7 +590,7 @@ No call sites in the current source tree.
 
 ### kIpcPost
 
-`$FF84` — Send one byte to an IPC channel's ring (X = channel 0-3), blocking by yielding while that channel's ring is full.
+`$FF84` — Send a byte or block frame, or run a cooperative ownership control sub-op (claim/release/owner query; X = $E0-$F7).
 
 **7 calls** across 1 file(s):
 
@@ -943,6 +944,117 @@ No current call sites.
 | File | Calls |
 |---|---:|
 | `src/tasks/overlay.inc` | 1 |
+
+## dir.lib
+
+*lib 15, lazy — source: `src/libs/dir.asm`*
+
+| Call | Address | Total calls | Files calling it | What it does |
+|---|---|---:|---:|---|
+| [`kDirSplit`](#kdirsplit) | `$1783` | 3 | 3 | Split a file path into its parent directory slot and leaf name. |
+| [`kDirGetCwd`](#kdirgetcwd) | `$1761` | 2 | 2 | Read the calling task's current directory slot. |
+| [`kDirOpenPath`](#kdiropenpath) | `$1786` | 2 | 2 | Resolve a read/source path to a 5-byte file record. |
+| [`kDirResolve`](#kdirresolve) | `$1758` | 2 | 2 | Resolve a directory path to its directory slot. |
+| [`kDirCreatePath`](#kdircreatepath) | `$1789` | 1 | 1 | Create a file entry at a destination path with a fixed size; fills a 5-byte record. |
+| [`kDirMkdir`](#kdirmkdir) | `$175B` | 1 | 1 | Create a directory at a path; returns its slot. |
+| [`kDirRenamePath`](#kdirrenamepath) | `$178C` | 1 | 1 | Rename or move an entry from one path to another. |
+| [`kDirRmdir`](#kdirrmdir) | `$175E` | 1 | 1 | Remove an empty directory (root, current and non-empty refused). |
+| [`kDirSetCwd`](#kdirsetcwd) | `$1764` | 1 | 1 | Change the calling task's current directory to a live path. |
+
+### kDirSplit
+
+`$1783` — Split a file path into its parent directory slot and leaf name.
+
+**3 calls** across 3 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/attrib.inc` | 1 |
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/del.inc` | 1 |
+
+### kDirGetCwd
+
+`$1761` — Read the calling task's current directory slot.
+
+**2 calls** across 2 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/cmd/pwd.inc` | 1 |
+
+### kDirOpenPath
+
+`$1786` — Resolve a read/source path to a 5-byte file record.
+
+**2 calls** across 2 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/copy.inc` | 1 |
+| `src/tasks/cmd/type.inc` | 1 |
+
+### kDirResolve
+
+`$1758` — Resolve a directory path to its directory slot.
+
+**2 calls** across 2 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/dir.inc` | 1 |
+| `src/tasks/cmd/fstest.inc` | 1 |
+
+### kDirCreatePath
+
+`$1789` — Create a file entry at a destination path with a fixed size; fills a 5-byte record.
+
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/copy.inc` | 1 |
+
+### kDirMkdir
+
+`$175B` — Create a directory at a path; returns its slot.
+
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/mkdir.inc` | 1 |
+
+### kDirRenamePath
+
+`$178C` — Rename or move an entry from one path to another.
+
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/rename.inc` | 1 |
+
+### kDirRmdir
+
+`$175E` — Remove an empty directory (root, current and non-empty refused).
+
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/rmdir.inc` | 1 |
+
+### kDirSetCwd
+
+`$1764` — Change the calling task's current directory to a live path.
+
+**1 calls** across 1 file(s):
+
+| File | Calls |
+|---|---:|
+| `src/tasks/cmd/cd.inc` | 1 |
 
 ## stdio.lib
 

@@ -28,7 +28,7 @@ text output, the loader itself) while cold subsystems move out to the pool:
 | `fp.lib` | 3 | 1 | eager | `fpExec` (FADD / FSUB / FMUL / FDIV / FPOW / FNEG / FABS / FINT / FSGN / FSQR / FEXP / FLOG / FSIN / FCOS / FTAN / FATN / FRND / FCMP / F2FX / AYFC / FMUL10 / FDIV10 / FLOAD / FSTORE / FPI / BYTEF) | `basic`, `fpdemo` |
 | `string.lib` | 4 | 8 | lazy | `kStrlen` / `kStrcpy` / `kStrcmp` / `kSkipSpaces` / `kByteToHex` / `kHexDigit` / `kNibbleToHex` / `kReadString` (the line editor) | shell, `dir`, `ps`, `del`, `edit`, `format`, `ws` |
 | `sid.lib` | 5 | 2 | lazy | `kSidPlay` (play a tune, blocking — `A` = `0` from RAM, `1` paged from the REU filesystem, `2` a `.mus` + `.str` pair on two SID chips, `3` mirror: one tune written to both chips, `4` one tune on the second chip alone) / `kSidHush` (silence the chips, and stop a running player) | `sidplay.tsk`, plus `gortris`, `godzi`, `grknoid`, `hnydemo`, `bchdemo` and `musedit` — the *direct* callers, each from a thread child that declares ZP `$02-$0A` — and any task that declares that window and owns its own tune or windows |
-| `ipc.lib` | 6 | 2 | lazy | `kIpcPost` (X = channel, A = byte — push into that channel's ring, blocking while full) / `kIpcPick` (X = channel → A = next byte, `C=1` when empty) | any task pair that declares `libMask` bit 6 — no caller ZP, no filesys needed |
+| `ipc.lib` | 6 | 2 | lazy | `kIpcPost`/`kIpcPick` (byte channels, X = 0-3; block frames, X = $80-$83; cooperative ownership control, X = $E0-$F7) | any task pair that declares `libMask` bit 6 — no caller ZP, no filesys needed |
 | `sprite.lib` | 7 | 4 | eager | `kSpriteSheet` (bind an FS file as a sprite's sheet) / `kSpriteFrame` (load one 64-byte frame) / `kSpritePos` (place it) / `kSpriteReg` (any shadow field) — plus the resident `kSpriteCollide` | `godzi`, `grknoid`, `grpaint`, `musedit`, `sprdemo` — the display owner's calls; the per-task state is handed over with the display, so two sprite tasks coexist |
 | `mouse.lib` | 8 | 1 | eager | `kMouseCall` (`MOUSE_READ` / `MOUSE_ENABLE` / `MOUSE_DISABLE`) — the Commodore **1351** on control port 2, publishing signed deltas against the position it remembers | `grpaint` and `musedit` (their pointer) and `mtest` (the readout). Which pointer this machine has is the kernel's `mouseKind` byte, set by `mouse 1351` — and the library never consults it |
 | `screen.lib` | 11 | 5 | lazy | `kShareScreen` / `kTakeScreenOwnership` / `kViewScreen` / `kGetScrollRegion` / `kSetCursorColor` -- surface sharing and the screen calls nothing resident needs | every command that shares the shell's screen (`dir`, `ps`, `copy`, `del`, `type`, `time`, ...), `clock`, `edit` |
@@ -49,8 +49,8 @@ text output, the loader itself) while cold subsystems move out to the pool:
 > **one copy shared by every task that declares the lib** — the same property
 > that makes `sidOwner` in `sid.lib` work — so the library is a mailbox between
 > task pairs rather than a code-sharing device. It is also the clearest example
-> of what that costs: **1,132 bytes of code and 31 fixups across 5 pool pages**,
-> of which 512 are the rings themselves. Full reference:
+> of what that costs: **1,433 bytes of code and 58 fixups across 6 pool pages**,
+> of which 512 are the byte rings and 16 the ownership tables. Full reference:
 > [`lib-ipc.md`](lib-ipc.md).
 
 ### Giving a library back early — `kLibHold`
@@ -135,9 +135,10 @@ for programmers writing tasks):
 - [`lib-sid.md`](lib-sid.md) — `kSidPlay` / `kSidHush` (the COMPUTE!'s
   Enhanced Sidplayer; **the caller owns the tune buffer and must declare ZP
   `$02-$0A`**, because a library can declare neither ZP nor a filesys reference)
-- [`lib-ipc.md`](lib-ipc.md) — `kIpcPost` / `kIpcPick` (four one-producer /
-  one-consumer byte channels whose rings live in the library's shared data, so
-  the kernel needs no syscall, no buffer and no new resident code)
+- [`lib-ipc.md`](lib-ipc.md) — `kIpcPost` / `kIpcPick` (byte channels and REU
+  block frames plus cooperative ownership sub-ops; the rings and ownership tables
+  live in the library's shared data, so the kernel needs no syscall, no buffer and
+  no new resident code)
 - [`lib-sprite.md`](lib-sprite.md) — `kSpriteSheet` / `kSpriteFrame` /
   `kSpritePos` / `kSpriteReg` (all eight VIC sprites, driven by whichever task
   owns the display; the kernel keeps one task's sprite state live and hands it
@@ -439,7 +440,7 @@ pool until the task exits or calls `kLibHold`. Who declares what:
 | `LIB_FP` | 3 | `basic`, `fpdemo` — **eager** |
 | `LIB_STRING` | 4 | the shell, `del`, `dir`, `edit`, `format`, `ps` — lazy, loaded on first call |
 | `LIB_SID` | 5 | `godzi`, `gortris`, `grknoid`, `sidplay` — lazy |
-| `LIB_IPC` | 6 | `ipctest`, and any task pair built on `ipc.lib` — lazy |
+| `LIB_IPC` | 6 | `ipctest`, `cipc`, and any task pair built on `ipc.lib` — lazy |
 | `LIB_SPRITE` | 7 | `godzi`, `grknoid`, `grpaint`, `sprdemo` — **eager** |
 | `LIB_MOUSE` | 8 | `grpaint`, `mtest` — **eager** |
 | `LIB_JOY` | 10 | `gortris`, `grknoid` — lazy |

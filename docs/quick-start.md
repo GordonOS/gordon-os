@@ -995,16 +995,18 @@ The C demos are ordinary commands/tasks too: `hello` and `cgets` (and the librar
   and screen-coded CR+NUL text and read either; `hex` and `sum` work on the raw
   file bytes. Missing files report `? not found <name>`.
 - **`ipctest`** (`.com`, typed as `ipctest`) - **ipc.lib self-test** (keep it -
-  the counterpart of `fstest`). Exercises the four inter-process byte channels:
+  the counterpart of `fstest`). Exercises the byte channels and REU block channels:
   it proves the out-of-range guard refuses `X >= 4` and stores nothing, that all
   four rings start empty, and then runs **two thread producers at once** - one
   posting `0,1,2…` on channel 1, one posting `255,254,…` on channel 3 - while
   consuming both **interleaved** and comparing every byte in order. Both
   producers are faster than the single consumer, so it also covers the
   backpressure path inside `kIpcPost` (the wait, where `SYS_SLEEP` returns with
-  `X = curTask` and the channel is recovered from the stack). Prints
-  `guard / 4 empty / ch1 / ch3` then `ipc PASS`; a stall prints
-  `TIMEOUT` rather than hanging. See [lib-ipc.md](lib-ipc.md)- **`shell`** — interactive shell (auto-started at boot via `kDynLoad`; **re-entrant**
+  `X = curTask` and the channel is recovered from the stack). It also exercises
+  the block channels (the 64-frame ring and its backpressure) and the waiting
+  pick. Prints `guard / 4 empty / ch1 / ch3 / blk guard / blk ch2 / wait ch2`
+  then `ipc PASS`; a stall prints `TIMEOUT` rather than hanging. See
+  [lib-ipc.md](lib-ipc.md)- **`shell`** — interactive shell (auto-started at boot via `kDynLoad`; **re-entrant**
   each instance allocates its own surface)
 
 **Pool eviction:** the pool is 28.75KB of pool pages (256B each, 115 pages;
@@ -1041,8 +1043,10 @@ pulls in `gfx.lib`; `clock`/`time` pull in `time.lib`;
 `basic` also pulls in `fp.lib` (floating point — one `fpExec` entry, lib
 id 3); `sidplay`, `gortris`, `godzi` and `grknoid` pull in `sid.lib` (the Sidplayer — the
 *caller* loads the tune and declares ZP `$02-$0A`); `ipctest` pulls in `ipc.lib`
-(four lock-free byte channels between tasks: `kIpcPost` blocks by yielding
-while a ring is full, `kIpcPick` never blocks — see [lib-ipc.md](lib-ipc.md));
+(four lock-free byte channels and four REU block channels between tasks, with
+cooperative ownership control sub-ops: `kIpcPost` blocks by yielding while a
+ring is full, `kIpcPick` never blocks unless the wait flag is set — see
+[lib-ipc.md](lib-ipc.md));
 and `sprdemo`/`godzi` pull in [`sprite.lib`](lib-sprite.md), the one library
 whose *per-task* state lives in the kernel: the library is stateless, and the
 shadow it writes is the display owner's, handed over with the display.
