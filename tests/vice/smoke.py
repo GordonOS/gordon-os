@@ -106,9 +106,11 @@ def step(sess, tag, cmd=None, keys=None, n=10, pause=2.0, quiet=0.8,
     if expect is None:
         time.sleep(pause)
     else:
+        wanted = (expect,) if isinstance(expect, str) else tuple(expect)
         deadline = time.time() + timeout
         while time.time() < deadline:
-            if expect in "\n".join(masked_rows(sess)):
+            screen_text = "\n".join(masked_rows(sess))
+            if all(item in screen_text for item in wanted):
                 break
             time.sleep(0.25)
     if not settle(sess, quiet, timeout):
@@ -200,7 +202,7 @@ def run_session(sess):
     # `?-` prompt, one query answered, and `halt.` back to the shell. It makes
     # prolog.db in the REU on this first run, which is why it goes last.
     step(sess, "run prolog", cmd="run prolog", n=3, timeout=180.0, top=True,
-         expect="GordonProlog")
+         expect=("GordonProlog", "?-"))
     step(sess, "prolog: a query", cmd="X is 2 + 3 * 4.", n=3, timeout=90.0,
          top=True, expect="X = 14.")
     step(sess, "prolog: halt", cmd="halt.", n=6, pause=8.0, timeout=90.0)
