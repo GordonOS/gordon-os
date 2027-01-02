@@ -9,9 +9,30 @@ in this file) are in
 [`tools/check-version.py`](tools/check-version.py) is the gate that keeps this file,
 the two READMEs and the kernel agreeing.
 
-Latest release: `v1.2pr` — the thirty-sixth preview.
+Latest release: `v1.2pr` — the thirty-seventh preview.
 
 ---
+
+## v1.2pr — 2027-01-02 (preview release 37)
+
+Documentation refresh and full-smoke timing fix. No kernel, ABI, C runtime,
+library, REU-image or task binary behaviour changes; `ver` still prints
+`v1.2pr`, `TASK_ABI` is **10**, kernel free space is **83 B across 29
+pockets**, and the release-36 code/binary statistics remain current.
+
+- **Documentation refresh (PR #48):** corrected stale C task and library sizes
+  and counts across `README.md`, `docs/` and the binaries quick-start/README;
+  updated IPC cooperative ownership/mailbox/C-wrapper descriptions, malloc/stdio
+  descriptions, `hello`/C demo code-page rows, optimisation/roadmap figures and
+  library call inventory (including the missing `dir.lib` section: 73 entries,
+  378 call sites).
+- **Smoke test timing (PR #47):** the full VICE smoke test now waits for the
+  `GordonProlog` banner and the `X = 14.` answer instead of using fixed pauses,
+  fixing the nightly failure on slower runners where query keys arrived while
+  Prolog was still loading.
+- **Validation:** `gen-doc-facts -Check`, `check-links`, `check-ascii`,
+  `gen-file-tree -Check`, `check-version`, `verify-inventory-docs` and the
+  smoke selfcheck pass.
 
 ## v1.2pr — 2026-12-28 (preview release 36)
 
